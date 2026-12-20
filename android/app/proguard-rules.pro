@@ -49,6 +49,18 @@
 -dontwarn sun.misc.**
 -dontwarn javax.annotation.**
 
+# OkHttp (via large_file_handler) probes optional JVM TLS providers.
+# Android uses its platform TLS provider. Run #5 reported these absent classes.
+-dontwarn org.bouncycastle.jsse.BCSSLParameters
+-dontwarn org.bouncycastle.jsse.BCSSLSocket
+-dontwarn org.bouncycastle.jsse.provider.BouncyCastleJsseProvider
+-dontwarn org.conscrypt.Conscrypt
+-dontwarn org.conscrypt.Conscrypt$Version
+-dontwarn org.conscrypt.ConscryptHostnameVerifier
+-dontwarn org.openjsse.javax.net.ssl.SSLParameters
+-dontwarn org.openjsse.javax.net.ssl.SSLSocket
+-dontwarn org.openjsse.net.ssl.OpenJSSE
+
 -keepclassmembers class * extends java.lang.Enum {
     <fields>;
     public static **[] values();

@@ -23,7 +23,8 @@ tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
 
-// CI diagnostics: surface root cause as GitHub annotation (raw logs need auth).
+// CI diagnostics: surface the toolchain and root cause in GitHub annotations.
+println("::notice title=Build env::Gradle ${gradle.gradleVersion} Java ${System.getProperty("java.version")}")
 gradle.buildFinished {
     val failure = this.failure
     if (failure != null) {
@@ -31,13 +32,9 @@ gradle.buildFinished {
         val chain = StringBuilder()
         while (cause != null) {
             chain.append(cause.javaClass.simpleName).append(": ")
-                .append(cause.message?.replace("\n", " | ")?.take(500)).append(" <- ")
+                .append(cause.message?.replace("\r", "")?.replace("\n", " | ")).append(" <- ")
             cause = cause.cause
         }
-        println("::error title=Gradle build failure::" + chain.toString().take(3000))
+        println("::error title=Gradle build failure::" + chain.toString().take(12000))
     }
-}
-gradle.projectsLoaded {
-    println("::notice title=Build env::Gradle " + gradle.gradleVersion +
-        " Java " + System.getProperty("java.version"))
 }
