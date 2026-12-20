@@ -1,5 +1,12 @@
 # Suraksha UP — build notes, permission & policy risks
 
+## v0.3 avatar and complaint assistance
+
+- The original shield puppet has a native floating renderer and a Flutter renderer. Tapping it opens a visible voice guide. A mouse hover can play a greeting. It never starts the microphone. Avatar Studio saves movement style, speed and range on the phone. Dragging to Remove still hides the overlay.
+- The guide uses the installed offline Android voice and recognizer. It offers a typed fallback and uses fixed, localized assistance paths for safety advice, 1930 and complaint preparation. It does not listen to caller audio.
+- The complaint helper suggests a portal category and prepares an editable draft in memory. Users explicitly choose to copy the draft or open the official government portal. Android marks the copied draft as sensitive. Login, OTP, CAPTCHA, evidence upload and final submit take place on the portal. Suraksha has no Internet permission and does not record a submission or acknowledgement number.
+- The model picker is gone. Gemma installation checks the app's packaged asset manifest and phone capacity before copying a compatible model from the APK. The public demo contains no model file and uses the offline rule engine. It has no runtime model downloads.
+
 ## v0.2 demo UI and feature status
 
 - First launch offers Hindi, English and Roman Hindi, with tap-to-hear choices.

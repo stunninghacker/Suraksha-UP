@@ -2,11 +2,11 @@ name: Build and release APK
 on:
   workflow_dispatch:
   push:
-    tags: ["v0.2.0-demo"]
+    tags: ["v0.3.0-demo"]
 permissions:
   contents: write
 env:
-  DEMO_TAG: v0.2.0-demo
+  DEMO_TAG: v0.3.0-demo
 concurrency: suraksha-up-demo-release
 defaults:
   run:
@@ -87,6 +87,6 @@ jobs:
             Signing: verified release keystore (suraksha-up)
             Verify the download with the attached .sha256 file.
 
-            Choose Hindi, English or Hinglish. The floating shield can be hidden from its controls or by dropping it on Remove. Call check accepts your spoken description on phones with offline recognition support. Family alerts open an editable SMS. SOS links to official reporting after your approval.
+            Choose Hindi, English or Hinglish. Tap the floating mascot to open the voice guide or drag it onto Remove to hide it. Avatar Studio lets you save a custom motion. The complaint helper uses offline voice or text, suggests a category, and prepares a draft for review before opening the government portal in your browser.
 
-            Device verification is pending for overlays over WhatsApp/UPI, background behaviour, installed voices, notification access and battery use. Payment-during-call detection and model downloads are previews. SOS does not auto-file or pre-fill reports. Suraksha provides layered scam interruption and has no access to WhatsApp caller audio.
+            The portal handles citizen verification and final submission. This APK includes the offline rules engine. A model can load automatically when a compatible asset is bundled and the device has sufficient capacity. Device verification is pending for overlays over WhatsApp/UPI, background behaviour, installed voices, notification access and battery use. Suraksha provides layered scam interruption and has no access to WhatsApp caller audio.

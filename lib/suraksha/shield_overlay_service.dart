@@ -13,6 +13,7 @@ library;
 
 import 'package:flutter/services.dart';
 
+import '../avatar/avatar_motion.dart';
 import '../settings/app_language.dart';
 import 'shield_state.dart';
 
@@ -53,6 +54,20 @@ class ShieldOverlayService {
 
   Future<void> speak(String text, {String? locale}) =>
       _channel.invokeMethod('speak', {'text': text, 'locale': locale});
+
+  Future<bool> speakGuide(String text) async =>
+      await _channel.invokeMethod<bool>('speakGuide', {'text': text}) ?? false;
+
+  Future<void> stopGuideSpeech() => _channel.invokeMethod('stopGuideSpeech');
+
+  Future<bool> takeAvatarRequest() async =>
+      await _channel.invokeMethod<bool>('takeAvatarRequest') ?? false;
+
+  Future<void> setAvatarMotion(AvatarMotion motion) =>
+      _channel.invokeMethod('setAvatarMotion', motion.toChannelMap());
+
+  Future<void> copyComplaint(String text) =>
+      _channel.invokeMethod('copyComplaint', {'text': text});
 
   Future<void> setLanguage(AppLanguage language) =>
       _channel.invokeMethod('setLanguage', {'code': language.code});

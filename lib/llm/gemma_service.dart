@@ -14,6 +14,7 @@ library;
 
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_gemma/flutter_gemma.dart';
 import 'package:flutter_gemma/core/chat.dart';
 import 'package:flutter_gemma/core/model.dart';
@@ -21,13 +22,14 @@ import 'package:flutter_gemma/core/model.dart';
 import '../models/verdict.dart';
 import '../models/signal_match.dart';
 import 'prompt_template.dart';
+import '../suraksha/model_picker.dart';
 
 class GemmaService {
   static final GemmaService instance = GemmaService._();
   GemmaService._();
 
   bool _ready = false;
-  bool _triedInit = false;
+  Future<bool>? _init;
   InferenceModel? _model;
   InferenceChat? _chat;
 
@@ -36,11 +38,22 @@ class GemmaService {
   /// Installs the bundled model asset on-device and creates the chat session.
   /// Returns true if the model is usable, false => caller uses fallback.
   /// Safe to call once; subsequent calls return the cached result.
-  Future<bool> init(
-      {String assetKey = 'assets/models/gemma-3-1b-it.task'}) async {
-    if (_triedInit) return _ready;
-    _triedInit = true;
+  Future<bool> init() => _init ??= _installCompatibleAsset();
+
+  Future<bool> _installCompatibleAsset() async {
     try {
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      final assets = manifest.listAssets();
+      if (!assets.any((asset) =>
+          asset.startsWith('assets/models/') && asset.endsWith('.task')))
+        return false;
+      final spec = await const MethodChannel('suraksha/shield')
+          .invokeMapMethod<String, int>('deviceCapacity');
+      final assetKey = selectBundledModel(
+          assets: assets,
+          ramGb: spec?['ramGb'] ?? 0,
+          freeStorageMb: spec?['freeMb'] ?? 0);
+      if (assetKey == null) return false;
       final plugin = FlutterGemmaPlugin.instance;
       // Asset install is a local file copy (no network). Throws if the
       // .task file was not bundled — dev without model => fallback mode.
@@ -130,15 +143,14 @@ class GemmaService {
 
     final expRe =
         RegExp(r'EXPLANATION\s*:\s*(.+)', caseSensitive: false, dotAll: true);
-    final wtdRe =
-        RegExp(r'WHAT\s*TO\s*DO\s*:\s*(.+)', caseSensitive: false, dotAll: true);
+    final wtdRe = RegExp(r'WHAT\s*TO\s*DO\s*:\s*(.+)',
+        caseSensitive: false, dotAll: true);
 
     final expM = expRe.firstMatch(raw);
     if (expM != null) {
       explanation = expM.group(1)!;
       // Cut off the WHAT TO DO section if the model merged them.
-      final cut = RegExp(r'WHAT\s*TO\s*DO\s*:',
-              caseSensitive: false)
+      final cut = RegExp(r'WHAT\s*TO\s*DO\s*:', caseSensitive: false)
           .firstMatch(explanation);
       if (cut != null) explanation = explanation.substring(0, cut.start);
       explanation = explanation.trim();

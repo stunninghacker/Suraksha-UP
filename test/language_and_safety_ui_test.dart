@@ -115,7 +115,13 @@ void main() {
       dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
     );
     await tester.pumpWidget(MaterialApp(
-        theme: ThemeData(colorScheme: scheme), home: const SurakshaScreen()));
+      theme: ThemeData(colorScheme: scheme),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: true),
+        child: child!,
+      ),
+      home: const SurakshaScreen(),
+    ));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.text('No active warning')).style?.color,
         scheme.onPrimaryContainer);

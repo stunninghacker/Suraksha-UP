@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_language.dart';
+import '../avatar/avatar_motion.dart';
 
 class AppSettings extends ChangeNotifier {
   static final AppSettings instance = AppSettings._();
@@ -21,6 +22,7 @@ class AppSettings extends ChangeNotifier {
   bool familyMode = false;
   String trustedContact = '';
   AppLanguage? language;
+  AvatarMotion avatarMotion = const AvatarMotion();
   AppLanguage get activeLanguage => language ?? AppLanguage.hindi;
 
   bool _loaded = false;
@@ -34,11 +36,18 @@ class AppSettings extends ChangeNotifier {
       familyMode = p.getBool('suraksha_family') ?? false;
       trustedContact = p.getString('suraksha_contact') ?? '';
       language = AppLanguage.fromCode(p.getString('suraksha_language'));
+      avatarMotion = AvatarMotion.read(p);
       notifyListeners();
     } catch (_) {}
   }
 
   ThemeMode get themeMode => darkMode ? ThemeMode.dark : ThemeMode.light;
+
+  Future<void> setAvatarMotion(AvatarMotion value) async {
+    await value.save(await SharedPreferences.getInstance());
+    avatarMotion = value;
+    notifyListeners();
+  }
 
   Future<void> setLanguage(AppLanguage value) async {
     final prefs = await SharedPreferences.getInstance();

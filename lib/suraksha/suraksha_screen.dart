@@ -1,12 +1,18 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../avatar/avatar_motion.dart';
+import '../avatar/suraksha_avatar.dart';
+import '../avatar/voice_guide_screen.dart';
+import '../llm/gemma_service.dart';
 import '../settings/app_language.dart';
 import '../settings/app_settings.dart';
 import '../settings/language_screen.dart';
 import 'contact_verifier.dart';
+import 'complaint_screen.dart';
 import 'notification_guard_service.dart';
 import 'safety_copy.dart';
 import 'safety_tools.dart';
@@ -14,7 +20,9 @@ import 'shield_overlay_service.dart';
 import 'shield_state.dart';
 
 class SurakshaScreen extends StatefulWidget {
-  const SurakshaScreen({super.key});
+  const SurakshaScreen({super.key, this.onTalk});
+
+  final VoidCallback? onTalk;
 
   @override
   State<SurakshaScreen> createState() => _SurakshaScreenState();
@@ -27,6 +35,8 @@ class _SurakshaScreenState extends State<SurakshaScreen>
   Timer? _expiry;
   bool _floating = false;
   bool _busy = false;
+  int _activation = 0;
+  DateTime? _lastHover;
 
   AppLanguage get _language => AppSettings.instance.activeLanguage;
 
@@ -36,11 +46,13 @@ class _SurakshaScreenState extends State<SurakshaScreen>
     WidgetsBinding.instance.addObserver(this);
     _guard.updates.addListener(_onWarning);
     unawaited(_startGuard());
+    unawaited(GemmaService.instance.init());
   }
 
   Future<void> _startGuard() async {
     try {
       await _shield.setLanguage(_language);
+      await _shield.setAvatarMotion(AppSettings.instance.avatarMotion);
       await _guard.loadTrusted();
       if (mounted) _guard.start();
     } on MissingPluginException {
@@ -89,6 +101,33 @@ class _SurakshaScreenState extends State<SurakshaScreen>
         MaterialPageRoute<void>(builder: (_) => screen),
       );
 
+  void _talk() {
+    setState(() => _activation++);
+    final openGuide = widget.onTalk;
+    if (openGuide == null)
+      _open(const VoiceGuideScreen());
+    else
+      openGuide();
+  }
+
+  Future<void> _hover() async {
+    final now = DateTime.now();
+    if (_lastHover != null &&
+        now.difference(_lastHover!) < const Duration(seconds: 20)) return;
+    _lastHover = now;
+    final l = _language;
+    try {
+      await _shield.speak(l.text(
+          'Tap to talk to Suraksha.',
+          'सुरक्षा से बात करने के लिए छुएँ।',
+          'Suraksha se baat karne ke liye tap karein.'));
+    } on PlatformException {
+      // Hover never activates the microphone.
+    } on MissingPluginException {
+      // The avatar remains available with typed input.
+    }
+  }
+
   Future<void> _toggleShield() async {
     final l = _language;
     setState(() => _busy = true);
@@ -98,7 +137,11 @@ class _SurakshaScreenState extends State<SurakshaScreen>
         if (mounted) setState(() => _floating = false);
       } else if (await _shield.canDrawOverlays()) {
         await _shield.startShield();
-        if (mounted) setState(() => _floating = true);
+        if (mounted)
+          setState(() {
+            _floating = true;
+            _activation++;
+          });
       } else if (mounted) {
         final proceed = await showDialog<bool>(
           context: context,
@@ -136,7 +179,8 @@ class _SurakshaScreenState extends State<SurakshaScreen>
 
   @override
   Widget build(BuildContext context) {
-    final l = AppSettings.watch(context).activeLanguage;
+    final settings = AppSettings.watch(context);
+    final l = settings.activeLanguage;
     final colors = Theme.of(context).colorScheme;
     final level = _guard.current.decayed(DateTime.now()).level;
     final latest = level.isAlert ? _guard.updates.value : null;
@@ -184,14 +228,61 @@ class _SurakshaScreenState extends State<SurakshaScreen>
                 ),
                 child: Column(
                   children: [
-                    AnimatedSwitcher(
-                      duration: duration,
-                      transitionBuilder: (child, animation) => ScaleTransition(
-                        scale: Tween<double>(begin: .92, end: 1)
-                            .animate(animation),
-                        child: FadeTransition(opacity: animation, child: child),
+                    MouseRegion(
+                      onEnter: (event) {
+                        if (event.kind == PointerDeviceKind.mouse)
+                          unawaited(_hover());
+                      },
+                      child: Tooltip(
+                        message: l.text('Talk to Suraksha',
+                            'सुरक्षा से बात करें', 'Suraksha se baat karein'),
+                        child: InkResponse(
+                          onTap: _talk,
+                          radius: 72,
+                          child: SizedBox(
+                            width: 170,
+                            height: 150,
+                            child:
+                                Stack(alignment: Alignment.center, children: [
+                              if (_activation > 0 &&
+                                  !MediaQuery.disableAnimationsOf(context))
+                                TweenAnimationBuilder<double>(
+                                  key: ValueKey(_activation),
+                                  duration: const Duration(milliseconds: 680),
+                                  tween: Tween(begin: 0, end: 1),
+                                  curve: Curves.easeOutCubic,
+                                  builder: (_, value, __) => Opacity(
+                                    opacity: (1 - value) * .75,
+                                    child: Container(
+                                        width: 70 + value * 95,
+                                        height: 70 + value * 95,
+                                        decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                                color: heroForeground,
+                                                width: 4))),
+                                  ),
+                                ),
+                              SurakshaAvatar(
+                                  mood: level.isAlert
+                                      ? AvatarMood.caution
+                                      : AvatarMood.calm,
+                                  motion: settings.avatarMotion,
+                                  size: 145),
+                              Positioned(
+                                  right: 7,
+                                  bottom: 12,
+                                  child: CircleAvatar(
+                                    radius: 17,
+                                    backgroundColor: heroForeground,
+                                    foregroundColor: heroBackground,
+                                    child:
+                                        const Icon(Icons.mic_rounded, size: 20),
+                                  )),
+                            ]),
+                          ),
+                        ),
                       ),
-                      child: ShieldEmblem(key: ValueKey(level), level: level),
                     ),
                     const SizedBox(height: 10),
                     Text(safetyHeadline(l, level),
@@ -278,6 +369,16 @@ class _SurakshaScreenState extends State<SurakshaScreen>
                     'भरोसेमंद नंबर और गुप्त शब्द तय करें',
                     'Bharosemand number aur code word set karein'),
                 onTap: () => _open(const FamilySafetyScreen()),
+              ),
+              SafetyTile(
+                icon: Icons.description_outlined,
+                title: l.text('Prepare a complaint', 'शिकायत तैयार करें',
+                    'Complaint taiyar karein'),
+                subtitle: l.text(
+                    'Describe the incident, then continue on the official portal',
+                    'घटना बताएं, फिर सरकारी पोर्टल पर जाएँ',
+                    'Ghatna batayein, phir official portal par jaayein'),
+                onTap: () => _open(const ComplaintScreen()),
               ),
               SafetyTile(
                 icon: Icons.school_outlined,

@@ -1,7 +1,12 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../avatar/voice_guide_screen.dart';
 import '../settings/app_settings.dart';
 import '../suraksha/suraksha_screen.dart';
+import '../suraksha/shield_overlay_service.dart';
 import 'safety_scan_screen.dart';
 import 'settings_screen.dart';
 
@@ -13,9 +18,57 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
+  static const _channel = MethodChannel('suraksha/shield');
+  final _shield = ShieldOverlayService();
   int _selected = 0;
+  bool _readingAvatarRequest = false;
+  bool _guideOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'avatarRequested') unawaited(_openRequestedAvatar());
+    });
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => unawaited(_openRequestedAvatar()));
+  }
+
+  Future<void> _openRequestedAvatar() async {
+    if (!mounted || _readingAvatarRequest) return;
+    _readingAvatarRequest = true;
+    bool requested;
+    try {
+      requested = await _shield.takeAvatarRequest();
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
+    } finally {
+      _readingAvatarRequest = false;
+    }
+    if (requested && mounted) await _showVoiceGuide();
+  }
+
+  Future<void> _showVoiceGuide() async {
+    if (!mounted || _guideOpen) return;
+    _guideOpen = true;
+    try {
+      await Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const VoiceGuideScreen()));
+    } finally {
+      _guideOpen = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _channel.setMethodCallHandler(null);
+    super.dispose();
+  }
+
   late final _tabs = [
-    const SurakshaScreen(),
+    SurakshaScreen(onTalk: _showVoiceGuide),
     SafetyScanScreen(onShare: () {
       if (mounted) setState(() => _selected = 1);
     }),

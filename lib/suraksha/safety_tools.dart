@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../settings/app_language.dart';
 import '../settings/app_settings.dart';
 import 'check_call.dart';
+import 'complaint_screen.dart';
 import 'family.dart';
 import 'rehearsal.dart';
 import 'rehearsal_copy.dart';
@@ -561,12 +562,12 @@ class _SafetySosScreenState extends State<SafetySosScreen> {
                             'संदेश देखें', 'Message dekhein'))),
                   if (step == SosStep.fileReport)
                     OutlinedButton(
-                        onPressed: () =>
-                            _runNative(context, _native.openReport),
-                        child: Text(l.text(
-                            'Open reporting site in browser',
-                            'रिपोर्ट की साइट ब्राउज़र में खोलें',
-                            'Reporting site browser mein kholein'))),
+                        onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                  builder: (_) => const ComplaintScreen()),
+                            ),
+                        child: Text(l.text('Prepare complaint',
+                            'शिकायत तैयार करें', 'Complaint taiyar karein'))),
                   if (!checklist.isDone)
                     FilledButton(
                         onPressed: () =>

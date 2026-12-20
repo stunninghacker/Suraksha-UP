@@ -11,7 +11,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
+
 import android.os.Build
 import android.os.IBinder
 import android.os.VibrationEffect
@@ -19,12 +19,12 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.view.Gravity
+import android.view.InputDevice
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.hypot
 
@@ -47,7 +47,7 @@ class ShieldOverlayService : Service() {
     private var bubble: ShieldMascot? = null
     private var trash: TextView? = null
     private var dismissedView: ShieldMascot? = null
-    private var panel: LinearLayout? = null
+    private var lastHoverGreeting = -20000L
     private var level: String = "green"
     private var headline: String = ""
     private var action: String = ""
@@ -90,7 +90,6 @@ class ShieldOverlayService : Service() {
         removeView(bubble); bubble = null; visible = false
         dismissedView?.animate()?.cancel()
         removeView(dismissedView); dismissedView = null
-        removeView(panel); panel = null
         removeView(trash); trash = null
         super.onDestroy()
     }
@@ -101,7 +100,17 @@ class ShieldOverlayService : Service() {
         val tv = ShieldMascot(this).apply {
             isFocusable = true
             elevation = dp(4).toFloat()
-            setOnClickListener { if (panel == null) showPanel() else hidePanel() }
+            setOnClickListener { openApp() }
+            setOnHoverListener { _, event ->
+                val now = SystemClock.elapsedRealtime()
+                if (event.actionMasked == MotionEvent.ACTION_HOVER_ENTER &&
+                    event.isFromSource(InputDevice.SOURCE_MOUSE) && now - lastHoverGreeting > 20000) {
+                    lastHoverGreeting = now
+                    HindiVoice.speak(copy("Tap to talk to Suraksha.", "सुरक्षा से बात करने के लिए छुएँ।",
+                        "Suraksha se baat karne ke liye tap karein."), ShieldLanguage.voiceLocale(this@ShieldOverlayService))
+                }
+                false
+            }
         }
         bubble = tv
         paintBubble()
@@ -119,87 +128,13 @@ class ShieldOverlayService : Service() {
         tv.contentDescription = when (level) {
             "red" -> copy("Shield: possible scam", "ढाल: धोखे की आशंका", "Shield: dhokhe ki aashanka")
             "yellow" -> copy("Shield: caution", "ढाल: सावधान", "Shield: saavdhan")
-            else -> copy("Shield controls", "ढाल के विकल्प", "Shield ke options")
+            else -> copy("Talk to Suraksha", "सुरक्षा से बात करें", "Suraksha se baat karein")
         }
         if (level != "green" && ValueAnimator.areAnimatorsEnabled()) {
             tv.animate().scaleX(1.1f).scaleY(1.1f).setDuration(140).withEndAction {
                 tv.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
             }.start()
         }
-    }
-
-    // --- Expanded panel ----------------------------------------------
-
-    private fun showPanel() {
-        hidePanel()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F6FBF6"))
-                cornerRadius = dp(24).toFloat()
-            }
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-        }
-        // Saffron accent rule.
-        root.addView(View(this).apply {
-            setBackgroundColor(Color.parseColor("#E87722"))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(5))
-        })
-        root.addView(TextView(this).apply {
-            text = copy("Keep the shield on screen?", "ढाल स्क्रीन पर रखें?", "Shield screen par rakhein?")
-            textSize = 24f
-            setTextColor(Color.parseColor("#1A1A14"))
-            setPadding(0, dp(12), 0, dp(4))
-        })
-        if (action.isNotEmpty()) {
-            root.addView(TextView(this).apply {
-                text = "$headline\n$action"
-                textSize = 19f
-                setTextColor(Color.parseColor("#1A1A14"))
-                setPadding(0, 0, 0, dp(12))
-            })
-        }
-        root.addView(Button(this).apply {
-            text = copy("Call 1930", "1930 पर कॉल करें", "1930 par call karein")
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#B3261E"))
-            minHeight = dp(64)
-            setOnClickListener { dial1930() }
-        })
-        root.addView(Button(this).apply {
-            text = copy("Open Suraksha UP", "सुरक्षा UP खोलें", "Suraksha UP kholein")
-            textSize = 20f
-            setTextColor(Color.parseColor("#14532D"))
-            minHeight = dp(64)
-            setOnClickListener { hidePanel(); openApp() }
-        })
-        root.addView(Button(this).apply {
-            text = copy("Keep on screen", "स्क्रीन पर रखें", "Screen par rakhein")
-            textSize = 17f
-            minHeight = dp(56)
-            setOnClickListener { hidePanel() }
-        })
-        root.addView(Button(this).apply {
-            text = copy("Hide floating shield", "तैरती ढाल छिपाएँ", "Floating shield chhupayein")
-            textSize = 17f
-            minHeight = dp(56)
-            setOnClickListener { dismissBubble() }
-        })
-        panel = root
-        val params = overlayParams(
-            width = minOf(resources.displayMetrics.widthPixels - dp(24), dp(440)),
-            height = WindowManager.LayoutParams.WRAP_CONTENT,
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            x = 0; y = dp(24)
-        }
-        if (!attach(root, params)) panel = null
-    }
-
-    private fun hidePanel() {
-        removeView(panel); panel = null
     }
 
     // --- Fallback: notification + voice -------------------------------
@@ -249,16 +184,16 @@ class ShieldOverlayService : Service() {
 
     // --- Helpers --------------------------------------------------------
 
-    private fun dial1930() {
-        startActivity(
-            Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-
     private fun openApp() {
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val guide = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(MainActivity.VOICE_GUIDE, true)
+        try {
+            startActivity(guide)
+        } catch (_: SecurityException) {
+            HindiVoice.speak(copy("Open Suraksha to talk.", "बात करने के लिए सुरक्षा खोलें।",
+                "Baat karne ke liye Suraksha kholein."), ShieldLanguage.voiceLocale(this))
+        }
     }
 
     private fun vibrate() {
@@ -286,7 +221,6 @@ class ShieldOverlayService : Service() {
         getSharedPreferences("suraksha_native", MODE_PRIVATE).edit()
             .putBoolean("overlay_visible", false).apply()
         visible = false
-        hidePanel()
         clearTrash()
         val view = bubble ?: return
         bubble = null
@@ -382,7 +316,6 @@ class ShieldOverlayService : Service() {
                     val dy = e.rawY - touchY
                     if (!dragging && hypot(dx, dy) >= slop) {
                         dragging = true
-                        hidePanel()
                         showTrash()
                     }
                     if (!dragging) return@setOnTouchListener true

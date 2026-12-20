@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../avatar/avatar_studio.dart';
 import '../events/threat_events.dart';
 import '../settings/app_settings.dart';
 import '../settings/language_screen.dart';
-import '../suraksha/model_picker.dart';
 import '../suraksha/safety_tools.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -50,10 +49,9 @@ class SettingsScreen extends StatelessWidget {
           onTap: () => open(const NotificationPermissionScreen()),
         ),
         SafetyTile(
-          icon: Icons.memory_rounded,
-          title: l.text('Model options preview', 'मॉडल विकल्पों की झलक',
-              'Model options ka preview'),
-          onTap: () => open(const _ModelPreview()),
+          icon: Icons.animation_rounded,
+          title: l.text('Avatar studio', 'अवतार स्टूडियो', 'Avatar studio'),
+          onTap: () => open(const AvatarStudio()),
         ),
         SafetyTile(
           icon: Icons.lock_outline_rounded,
@@ -61,77 +59,6 @@ class SettingsScreen extends StatelessWidget {
               'Privacy aur local data'),
           onTap: () => open(const _PrivacyAndLimits()),
         ),
-      ],
-    );
-  }
-}
-
-class _ModelPreview extends StatefulWidget {
-  const _ModelPreview();
-
-  @override
-  State<_ModelPreview> createState() => _ModelPreviewState();
-}
-
-class _ModelPreviewState extends State<_ModelPreview> {
-  ModelTier? _recommended;
-
-  @override
-  void initState() {
-    super.initState();
-    _readSpecs();
-  }
-
-  Future<void> _readSpecs() async {
-    try {
-      final map = await const MethodChannel('suraksha/shield')
-          .invokeMapMethod<String, int>('deviceCapacity');
-      if (map == null || !mounted) return;
-      setState(() => _recommended = recommendTier(
-          ramGb: map['ramGb'] ?? 0, freeStorageMb: map['freeMb'] ?? 0));
-    } on PlatformException {
-      // Keep the tier preview available without hardware data.
-    } on MissingPluginException {
-      // Device capacity is only implemented on Android.
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppSettings.watch(context).activeLanguage;
-    return SafetyPage(
-      title: l.text('Model options preview', 'मॉडल विकल्पों की झलक',
-          'Model options ka preview'),
-      icon: Icons.memory_outlined,
-      children: [
-        Text(l.text(
-            'Lite is active. Standard and Pro are previews. Model downloads are unavailable in this version.',
-            'लाइट चालू है। स्टैंडर्ड और प्रो अभी सिर्फ़ झलक हैं। इस संस्करण में मॉडल डाउनलोड उपलब्ध नहीं है।',
-            'Lite active hai. Standard aur Pro sirf preview hain. Is version mein model download available nahi hai.')),
-        const SizedBox(height: 12),
-        for (final tier in ModelTier.values)
-          ListTile(
-            leading: Icon(tier == ModelTier.lite
-                ? Icons.check_circle_outline
-                : Icons.lock_outline),
-            title: Text(l.text(
-              switch (tier) {
-                ModelTier.lite => 'Lite',
-                ModelTier.standard => 'Standard',
-                ModelTier.pro => 'Pro'
-              },
-              tier.hindiName,
-              switch (tier) {
-                ModelTier.lite => 'Lite',
-                ModelTier.standard => 'Standard',
-                ModelTier.pro => 'Pro'
-              },
-            )),
-            subtitle: Text(tier == _recommended
-                ? l.text('Matches device capacity', 'फ़ोन की क्षमता के अनुसार',
-                    'Phone ki capacity ke hisaab se')
-                : '${tier.downloadMb} MB'),
-          ),
       ],
     );
   }

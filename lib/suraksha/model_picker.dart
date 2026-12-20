@@ -48,8 +48,18 @@ List<ModelTier> availableTiers(
     {required int ramGb, required int freeStorageMb}) {
   return [
     for (final t in ModelTier.values)
-      if (ramGb >= t.minRamGb &&
-          freeStorageMb >= t.downloadMb + 200)
-        t,
+      if (ramGb >= t.minRamGb && freeStorageMb >= t.downloadMb + 200) t,
   ];
+}
+
+/// Install only a release-provided model that fits this phone. Without an
+/// approved asset, the same rule-based safety features continue on Lite.
+String? selectBundledModel({
+  required Iterable<String> assets,
+  required int ramGb,
+  required int freeStorageMb,
+}) {
+  const standard = 'assets/models/gemma-3-1b-it.task';
+  final tier = recommendTier(ramGb: ramGb, freeStorageMb: freeStorageMb);
+  return tier != ModelTier.lite && assets.contains(standard) ? standard : null;
 }

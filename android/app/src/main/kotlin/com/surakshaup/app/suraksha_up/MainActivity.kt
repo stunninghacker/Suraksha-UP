@@ -2,12 +2,15 @@ package com.surakshaup.app.suraksha_up
 
 import android.Manifest
 import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.os.StatFs
 import android.provider.Settings
 import android.speech.RecognitionListener
@@ -19,10 +22,17 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var shieldChannel: MethodChannel? = null
     private var recognizer: SpeechRecognizer? = null
     private var speechResult: MethodChannel.Result? = null
+    private var foreground = false
+    private var resumeSpeech = false
 
     private fun listen(result: MethodChannel.Result) {
+        if (!foreground) {
+            result.error("foreground_required", null, null)
+            return
+        }
         if (speechResult != null) {
             result.error("busy", null, null)
             return
@@ -40,8 +50,9 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != 1930 || speechResult == null) return
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startListening()
-        else finishListening(error = "microphone_denied")
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            if (foreground) startListening() else resumeSpeech = true
+        } else finishListening(error = "microphone_denied")
     }
 
     private fun startListening() {
@@ -75,18 +86,48 @@ class MainActivity : FlutterActivity() {
     private fun finishListening(text: String? = null, error: String? = null) {
         val result = speechResult
         speechResult = null
-        recognizer?.destroy()
+        resumeSpeech = false
+        val current = recognizer
         recognizer = null
+        current?.destroy()
         if (error == null) result?.success(text) else result?.error(error, null, null)
     }
 
     override fun onStop() {
-        if (recognizer != null) finishListening()
+        finishListening()
         super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        if (resumeSpeech && speechResult != null) {
+            resumeSpeech = false
+            startListening()
+        }
+        if (intent?.getBooleanExtra(VOICE_GUIDE, false) == true) {
+            shieldChannel?.invokeMethod("avatarRequested", null)
+        }
+    }
+
+    override fun onPause() {
+        foreground = false
+        if (recognizer != null) finishListening()
+        HindiVoice.stopGuide()
+        super.onPause()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (foreground && intent.getBooleanExtra(VOICE_GUIDE, false)) {
+            shieldChannel?.invokeMethod("avatarRequested", null)
+        }
     }
 
     override fun onDestroy() {
         finishListening()
+        shieldChannel = null
         super.onDestroy()
     }
 
@@ -95,8 +136,9 @@ class MainActivity : FlutterActivity() {
         HindiVoice.init(this)
 
         // Floating shield overlay control (Feature 1).
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "suraksha/shield")
-            .setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "suraksha/shield")
+        shieldChannel = channel
+        channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "canDrawOverlays" ->
                         result.success(Settings.canDrawOverlays(this))
@@ -135,6 +177,24 @@ class MainActivity : FlutterActivity() {
                             call.argument<String>("locale") ?: ShieldLanguage.voiceLocale(this))
                         result.success(null)
                     }
+                    "speakGuide" -> {
+                        if (!foreground) result.success(false)
+                        else HindiVoice.speak(call.argument<String>("text").orEmpty(),
+                            ShieldLanguage.voiceLocale(this@MainActivity)) { result.success(it) }
+                    }
+                    "stopGuideSpeech" -> { HindiVoice.stopGuide(); result.success(null) }
+                    "takeAvatarRequest" -> {
+                        val requested = intent?.getBooleanExtra(VOICE_GUIDE, false) == true
+                        if (requested) intent?.removeExtra(VOICE_GUIDE)
+                        result.success(requested)
+                    }
+                    "setAvatarMotion" -> {
+                        val move = call.argument<String>("move") ?: "float"
+                        val speed = call.argument<Number>("speed")?.toFloat() ?: 1f
+                        val travel = call.argument<Number>("travel")?.toFloat() ?: .5f
+                        ShieldMascot.saveMotion(this@MainActivity, move, speed, travel)
+                        result.success(null)
+                    }
                     "setLanguage" -> {
                         ShieldLanguage.set(this, call.argument<String>("code") ?: "hi")
                         result.success(null)
@@ -157,8 +217,21 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
-                    "openReport" -> launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://cybercrime.gov.in/"))
+                    "openReport" -> launch(Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://cybercrime.gov.in/Webform/Crime_AuthoLogin.aspx"))
                         .addCategory(Intent.CATEGORY_BROWSABLE), result)
+                    "copyComplaint" -> {
+                        val text = call.argument<String>("text").orEmpty().take(9000)
+                        if (text.isBlank()) result.error("empty_draft", null, null)
+                        else {
+                            val clip = ClipData.newPlainText("Cybercrime complaint draft", text)
+                            clip.description.extras = PersistableBundle().apply {
+                                putBoolean("android.content.extra.IS_SENSITIVE", true)
+                            }
+                            getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+                            result.success(null)
+                        }
+                    }
                     "composeFamilyMessage" -> {
                         val phone = call.argument<String>("phone").orEmpty()
                         if (!Regex("\\+?[0-9]{10,15}").matches(phone)) {
@@ -200,5 +273,9 @@ class MainActivity : FlutterActivity() {
         } catch (_: ActivityNotFoundException) {
             result.error("unavailable", null, null)
         }
+    }
+
+    companion object {
+        const val VOICE_GUIDE = "com.surakshaup.app.OPEN_VOICE_GUIDE"
     }
 }
