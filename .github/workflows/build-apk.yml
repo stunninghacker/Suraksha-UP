@@ -51,7 +51,12 @@ jobs:
             exit 1
           fi
           signer_info=$("$apksigner" verify --print-certs "$apk")
-          actual=$(sed -n 's/^Signer #[0-9]\+ certificate SHA-256 digest: //p' <<< "$signer_info")
+          # Build-tools 37 prefixes the signer with its APK signature scheme.
+          actual=$(sed -nE 's/^(V[0-9.]+ )?Signer( #[0-9]+)?:? certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\3/p' <<< "$signer_info" | tr '[:upper:]' '[:lower:]' | sort -u)
+          if [[ -z "$actual" ]]; then
+            echo '::error title=Release signing::apksigner returned no recognized certificate SHA-256 digest.'
+            exit 1
+          fi
           expected=$(sha256sum "$RUNNER_TEMP/suraksha-up-release.der" | cut -d ' ' -f 1)
           if [[ "$actual" != "$expected" ]]; then
             echo '::error title=Release signing::APK signer does not match the suraksha-up keystore alias.'
