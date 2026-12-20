@@ -115,7 +115,9 @@ class ShieldOverlayService : Service() {
         }
         tv.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(colorFor(level))
+            // Qualified: unqualified `level` here is Drawable.level (Int),
+            // which shadows this service's String level and breaks compile.
+            setColor(colorFor(this@ShieldOverlayService.level))
             setStroke(dp(3), Color.WHITE)
         }
     }
