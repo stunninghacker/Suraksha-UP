@@ -75,6 +75,17 @@ android {
     }
     buildTypes {
         release {
+            // R8 on (run #4 reached minifyReleaseWithR8 and failed on
+            // missing optional MediaPipe/ML Kit classes; proguard-rules.pro
+            // dontwarns those and keeps plugin JNI/reflection entry points).
+            // Resource shrinking stays off: it can strip Flutter/plugin
+            // resources referenced only from Dart/native code.
+            isMinifyEnabled = true
+            isShrinkResources = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
