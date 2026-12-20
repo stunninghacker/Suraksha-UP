@@ -22,6 +22,33 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // ML Kit / MediaPipe / CameraX use Java 8+ APIs that need desugaring
+        // at dex time; without this the release build fails in dexBuilder.
+        isCoreLibraryDesugaringEnabled = true
+    }
+
+    // Demo build: lint-vital must not block the APK (overlay/FGS/notification
+    // listener are intentional, documented in NOTES.md). Full lint still runs
+    // on demand via `flutter analyze` / `gradlew lint`.
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/*.SF",
+                "META-INF/*.DSA",
+                "META-INF/*.RSA",
+            )
+        }
+        jniLibs {
+            pickFirsts += setOf("**/*.so")
+        }
     }
 
     defaultConfig {
@@ -34,6 +61,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        multiDexEnabled = true
     }
 
     signingConfigs {
@@ -63,4 +91,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
