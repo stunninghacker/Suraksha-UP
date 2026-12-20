@@ -17,6 +17,7 @@ android {
     namespace = "com.surakshaup.app.suraksha_up"
     // receive_sharing_intent requires compileSdk 37+.
     compileSdk = 37
+    println("::notice title=App config::compileSdk=37 signing=" + if (keystorePropertiesFile.exists()) "release-keystore" else "debug")
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
