@@ -4,10 +4,10 @@
 /// Run: dart tool/demo_run.dart
 library;
 // ignore_for_file: avoid_print
-import 'package:scamshield/data/demo_samples.dart';
-import 'package:scamshield/llm/prompt_template.dart';
-import 'package:scamshield/models/verdict.dart';
-import 'package:scamshield/rules/scam_engine.dart';
+import 'package:suraksha_up/data/demo_samples.dart';
+import 'package:suraksha_up/llm/prompt_template.dart';
+import 'package:suraksha_up/models/verdict.dart';
+import 'package:suraksha_up/rules/scam_engine.dart';
 
 void main() {
   const engine = ScamEngine();
