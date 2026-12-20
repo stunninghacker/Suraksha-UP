@@ -28,8 +28,7 @@ List<File> _libFiles() => Directory('lib')
     .where((f) => f.path.endsWith('.dart'))
     .toList();
 
-String _libSrc() =>
-    _libFiles().map((f) => f.readAsStringSync()).join('\n');
+String _libSrc() => _libFiles().map((f) => f.readAsStringSync()).join('\n');
 
 void main() {
   group('PRIVACY AUDIT — network dependencies', () {
@@ -39,21 +38,29 @@ void main() {
       // ("Do NOT add ... INTERNET"), which would fool a naive contains().
       final stripped =
           manifest.replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '');
-      expect(stripped, isNot(contains('android.permission.INTERNET')),
-          reason: 'the demo runs in airplane mode by design');
+      final internetEntries =
+          RegExp(r'<uses-permission\b[^>]*android\.permission\.INTERNET[^>]*>')
+              .allMatches(stripped)
+              .map((entry) => entry.group(0)!);
+      expect(internetEntries, hasLength(1),
+          reason: 'declare one merger removal for the inherited permission');
+      expect(internetEntries.single, contains('tools:node="remove"'),
+          reason:
+              'the APK must stay offline even if a dependency adds the permission');
     });
 
-    test('no allowBackup in manifest', () {
+    test('Android backup explicitly disabled in manifest', () {
       final manifest = _read('android/app/src/main/AndroidManifest.xml');
       final stripped =
           manifest.replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '');
-      expect(stripped, isNot(contains('android:allowBackup')),
-          reason: 'full backup would leak local history to a PC');
+      expect(stripped, contains('android:allowBackup="false"'),
+          reason: 'family settings and history must not enter Android backups');
     });
 
     test('no http / dio / websocket package in pubspec.yaml', () {
       final pubspec = _read('pubspec.yaml');
-      expect(RegExp(r'^\s*(http|dio|web_socket_channel)\s*:', multiLine: true)
+      expect(
+          RegExp(r'^\s*(http|dio|web_socket_channel)\s*:', multiLine: true)
               .hasMatch(pubspec),
           isFalse,
           reason: 'network packages would break the offline guarantee');
@@ -103,7 +110,8 @@ void main() {
     });
 
     test('UPI URLs parsed locally, not executed', () {
-      final report = analyzeUrl('upi://pay?pa=scammer@okhdfcbank&pn=Shop&am=499');
+      final report =
+          analyzeUrl('upi://pay?pa=scammer@okhdfcbank&pn=Shop&am=499');
       expect(report.upiScheme, isTrue);
       // UPI scheme is parsed but never invoked/opened by the app.
       expect(report.valid, isTrue);
@@ -113,32 +121,32 @@ void main() {
   group('PRIVACY AUDIT — clipboard hard limits', () {
     test('importJson rejects payloads > 256KB', () async {
       final log = EventLog();
-      await expectLater(
-          log.importJson('x' * (256 * 1024 + 1)),
+      await expectLater(log.importJson('x' * (256 * 1024 + 1)),
           throwsA(isA<FormatException>()));
     });
 
     test('importJson rejects > 100 events', () async {
       final log = EventLog();
       // Build a valid JSON list with 101 events
-      final events = List.generate(101, (i) => {
-            'id': 'e$i',
-            'timestamp': DateTime.now().toIso8601String(),
-            'source': 'text',
-            'category': 'Test',
-            'risk': 'safe',
-            'score': 0,
-            'confidence': 0.0,
-            'signals': <String>[],
-            'evidenceCount': 0,
-            'preview': 'test',
-            'action': 'None',
-            'demo': false,
-            'family': '',
-          });
+      final events = List.generate(
+          101,
+          (i) => {
+                'id': 'e$i',
+                'timestamp': DateTime.now().toIso8601String(),
+                'source': 'text',
+                'category': 'Test',
+                'risk': 'safe',
+                'score': 0,
+                'confidence': 0.0,
+                'signals': <String>[],
+                'evidenceCount': 0,
+                'preview': 'test',
+                'action': 'None',
+                'demo': false,
+                'family': '',
+              });
       await expectLater(
-          log.importJson(jsonEncode(events)),
-          throwsA(isA<FormatException>()));
+          log.importJson(jsonEncode(events)), throwsA(isA<FormatException>()));
     });
 
     test('importJson accepts valid small payload', () async {
@@ -146,21 +154,23 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final log = EventLog();
       await log.clear();
-      final events = [{
-        'id': 'e1',
-        'timestamp': DateTime.now().toIso8601String(),
-        'source': 'text',
-        'category': 'Test',
-        'risk': 'safe',
-        'score': 0,
-        'confidence': 0.0,
-        'signals': <String>[],
-        'evidenceCount': 0,
-        'preview': 'test',
-        'action': 'None',
-        'demo': false,
-        'family': '',
-      }];
+      final events = [
+        {
+          'id': 'e1',
+          'timestamp': DateTime.now().toIso8601String(),
+          'source': 'text',
+          'category': 'Test',
+          'risk': 'safe',
+          'score': 0,
+          'confidence': 0.0,
+          'signals': <String>[],
+          'evidenceCount': 0,
+          'preview': 'test',
+          'action': 'None',
+          'demo': false,
+          'family': '',
+        }
+      ];
       final n = await log.importJson(jsonEncode(events));
       expect(n, 1);
     });
@@ -175,15 +185,15 @@ void main() {
           risk: 'dangerous',
           score: 90,
           confidence: 0.9,
-           signals: const <SignalMatch>[],
-           fullText: secret);
-       // Preview should mask digits but keep text structure
-       expect(e.preview, isNot(contains('889922')));
-       expect(e.preview, contains('share'));
-       expect(e.preview, contains('evil'));
-       // The full raw text is NEVER stored in the event
-       expect(e.toJson()['preview'], isNot(contains('889922')));
-     });
+          signals: const <SignalMatch>[],
+          fullText: secret);
+      // Preview should mask digits but keep text structure
+      expect(e.preview, isNot(contains('889922')));
+      expect(e.preview, contains('share'));
+      expect(e.preview, contains('evil'));
+      // The full raw text is NEVER stored in the event
+      expect(e.toJson()['preview'], isNot(contains('889922')));
+    });
 
     test('EventLog stores indicator fields only', () {
       const secret = 'Your bank password is 123456';
@@ -279,8 +289,8 @@ void main() {
 
   group('PRIVACY AUDIT — AI explanation safe fallback', () {
     test('fallback provider never claims certainty', () {
-      final fb = PromptTemplate.fallback(
-          signals: const [], verdict: Verdict.safe);
+      final fb =
+          PromptTemplate.fallback(signals: const [], verdict: Verdict.safe);
       expect(fb.explanation, contains('genuine'));
       expect(fb.explanation, isNot(contains('certain')));
     });
@@ -289,8 +299,8 @@ void main() {
       const engine = ScamEngine();
       final text = 'share your OTP now';
       final r = engine.analyze(text);
-      final fb = PromptTemplate.fallback(
-          signals: r.signals, verdict: r.verdict);
+      final fb =
+          PromptTemplate.fallback(signals: r.signals, verdict: r.verdict);
       // Explanation should mention the signal details, not invent new ones
       expect(fb.explanation, isNotEmpty);
       // Fallback never claims to be AI or connected
@@ -298,8 +308,8 @@ void main() {
     });
 
     test('fallback never manufactures threats from empty input', () {
-      final fb = PromptTemplate.fallback(
-          signals: const [], verdict: Verdict.safe);
+      final fb =
+          PromptTemplate.fallback(signals: const [], verdict: Verdict.safe);
       expect(fb.explanation, contains('genuine'));
       expect(fb.whatToDo.toLowerCase().contains('never share'), isTrue);
     });
@@ -314,9 +324,11 @@ void main() {
     test('no analytics packages in pubspec', () {
       final pubspec = _read('pubspec.yaml');
       expect(
-          RegExp(r'^\s*(firebase.*|.*analytics|amplitude|mixpanel|'
+          RegExp(
+                  r'^\s*(firebase.*|.*analytics|amplitude|mixpanel|'
                   r'sentry|crashlytics|adjust|appsflyer)\s*:',
-                  caseSensitive: false, multiLine: true)
+                  caseSensitive: false,
+                  multiLine: true)
               .hasMatch(pubspec),
           isFalse,
           reason: 'a telemetry package would break the privacy claim');

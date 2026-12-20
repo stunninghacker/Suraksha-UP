@@ -1,14 +1,94 @@
 package com.surakshaup.app.suraksha_up
 
+import android.Manifest
+import android.app.ActivityManager
 import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.StatFs
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var recognizer: SpeechRecognizer? = null
+    private var speechResult: MethodChannel.Result? = null
+
+    private fun listen(result: MethodChannel.Result) {
+        if (speechResult != null) {
+            result.error("busy", null, null)
+            return
+        }
+        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            result.error("offline_unavailable", null, null)
+            return
+        }
+        speechResult = result
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1930)
+        } else startListening()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != 1930 || speechResult == null) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startListening()
+        else finishListening(error = "microphone_denied")
+    }
+
+    private fun startListening() {
+        if (Build.VERSION.SDK_INT < 31) return finishListening(error = "offline_unavailable")
+        try {
+            val speech = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            recognizer = speech
+            speech.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onError(error: Int) = finishListening(error = "speech_$error")
+                override fun onResults(results: Bundle?) = finishListening(
+                    results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
+                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+            speech.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, ShieldLanguage.voiceLocale(this@MainActivity))
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            })
+        } catch (_: RuntimeException) {
+            finishListening(error = "offline_unavailable")
+        }
+    }
+
+    private fun finishListening(text: String? = null, error: String? = null) {
+        val result = speechResult
+        speechResult = null
+        recognizer?.destroy()
+        recognizer = null
+        if (error == null) result?.success(text) else result?.error(error, null, null)
+    }
+
+    override fun onStop() {
+        if (recognizer != null) finishListening()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        finishListening()
+        super.onDestroy()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -50,10 +130,51 @@ class MainActivity : FlutterActivity() {
                         HindiVoice.speak(call.argument<String>("text") ?: "")
                         result.success(null)
                     }
-                    "dial1930" -> {
-                        startActivity(
-                            Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930")))
+                    "speak" -> {
+                        HindiVoice.speak(call.argument<String>("text") ?: "",
+                            call.argument<String>("locale") ?: ShieldLanguage.voiceLocale(this))
                         result.success(null)
+                    }
+                    "setLanguage" -> {
+                        ShieldLanguage.set(this, call.argument<String>("code") ?: "hi")
+                        result.success(null)
+                    }
+                    "isVisible" -> result.success(ShieldOverlayService.visible)
+                    "deviceCapacity" -> {
+                        val memory = ActivityManager.MemoryInfo()
+                        getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+                        result.success(mapOf("ramGb" to (memory.totalMem / 1_000_000_000).toInt(),
+                            "freeMb" to (StatFs(filesDir.path).availableBytes / 1_000_000)
+                                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
+                    }
+                    "listenOnce" -> listen(result)
+                    "cancelListening" -> { finishListening(); result.success(null) }
+                    "openNotificationSettings" -> launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), result)
+                    "requestAlertPermission" -> {
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1931)
+                        }
+                        result.success(null)
+                    }
+                    "openReport" -> launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://cybercrime.gov.in/"))
+                        .addCategory(Intent.CATEGORY_BROWSABLE), result)
+                    "composeFamilyMessage" -> {
+                        val phone = call.argument<String>("phone").orEmpty()
+                        if (!Regex("\\+?[0-9]{10,15}").matches(phone)) {
+                            result.error("invalid_phone", null, null)
+                        } else launch(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", phone, null)).apply {
+                            putExtra("sms_body", call.argument<String>("text").orEmpty())
+                        }, result)
+                    }
+                    "dial1930" -> {
+                        launch(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930")), result)
+                    }
+                    "dialContact" -> {
+                        val number = call.argument<String>("number").orEmpty()
+                        if (Regex("[0-9]{3,12}").matches(number)) {
+                            launch(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)), result)
+                        } else result.error("invalid_phone", null, null)
                     }
                     else -> result.notImplemented()
                 }
@@ -70,5 +191,14 @@ class MainActivity : FlutterActivity() {
                     NotificationBridge.sink = null
                 }
             })
+    }
+
+    private fun launch(intent: Intent, result: MethodChannel.Result) {
+        try {
+            startActivity(intent)
+            result.success(null)
+        } catch (_: ActivityNotFoundException) {
+            result.error("unavailable", null, null)
+        }
     }
 }

@@ -19,30 +19,83 @@ class CallPhrase {
 }
 
 const callPhrases = <CallPhrase>[
-  CallPhrase('DIGITAL_ARREST', [
-    'digital arrest', 'डिजिटल अरेस्ट', 'गिरफ्तार', 'arrest warrant',
-    'video call par', 'वीडियो कॉल',
-  ], 'वीडियो कॉल पर गिरफ्तारी का झूठा डर'),
-  CallPhrase('SECRET_DEMAND', [
-    'otp batao', 'otp बताओ', 'otp share', 'pin batao', 'cvv',
-    'code batao', 'कोड बताओ',
-  ], 'OTP / PIN मांग रहे हैं'),
-  CallPhrase('SECRECY', [
-    'kisi ko mat batao', 'किसी को मत बताओ', 'kisi ko nahi batana',
-    'phone mat kato', 'फोन मत काटो', 'line par raho',
-  ], 'किसी को न बताने की धमकी'),
-  CallPhrase('PAYMENT_DEMAND', [
-    'paise transfer', 'पैसे ट्रांसफर', 'paisa bhejo', 'पैसा भेजो',
-    'upi se bhejo', 'account mein dalo', 'security deposit',
-  ], 'पैसे भेजने का दबाव'),
-  CallPhrase('AUTHORITY', [
-    'police officer', 'पुलिस अधिकारी', 'cbi', 'enforcement directorate',
-    'bank manager bol raha', 'rbi se bol raha', 'customs officer',
-  ], 'पुलिस / बैंक अधिकारी होने का दावा'),
-  CallPhrase('THREAT', [
-    'account band ho jayega', 'खाता बंद', 'sim band', 'jail jana padega',
-    'case darj', 'केस दर्ज',
-  ], 'धमकी देकर डरा रहे हैं'),
+  CallPhrase(
+      'DIGITAL_ARREST',
+      [
+        'digital arrest',
+        'डिजिटल अरेस्ट',
+        'गिरफ्तार',
+        'arrest warrant',
+        'video call par',
+        'वीडियो कॉल',
+      ],
+      'वीडियो कॉल पर गिरफ्तारी का झूठा डर'),
+  CallPhrase(
+      'SECRET_DEMAND',
+      [
+        'otp batao',
+        'otp बताओ',
+        'otp share',
+        'pin batao',
+        'cvv',
+        'code batao',
+        'कोड बताओ',
+        'share your otp',
+        'tell me your otp',
+        'give me your pin',
+      ],
+      'OTP / PIN मांग रहे हैं'),
+  CallPhrase(
+      'SECRECY',
+      [
+        'kisi ko mat batao',
+        'किसी को मत बताओ',
+        'kisi ko nahi batana',
+        'phone mat kato',
+        'फोन मत काटो',
+        'line par raho',
+        'do not tell anyone',
+        'don’t tell anyone',
+        'stay on the line',
+      ],
+      'किसी को न बताने की धमकी'),
+  CallPhrase(
+      'PAYMENT_DEMAND',
+      [
+        'paise transfer',
+        'पैसे ट्रांसफर',
+        'paisa bhejo',
+        'पैसा भेजो',
+        'upi se bhejo',
+        'account mein dalo',
+        'security deposit',
+        'send me money',
+        'transfer the money',
+      ],
+      'पैसे भेजने का दबाव'),
+  CallPhrase(
+      'AUTHORITY',
+      [
+        'police officer',
+        'पुलिस अधिकारी',
+        'cbi',
+        'enforcement directorate',
+        'bank manager bol raha',
+        'rbi se bol raha',
+        'customs officer',
+      ],
+      'पुलिस / बैंक अधिकारी होने का दावा'),
+  CallPhrase(
+      'THREAT',
+      [
+        'account band ho jayega',
+        'खाता बंद',
+        'sim band',
+        'jail jana padega',
+        'case darj',
+        'केस दर्ज',
+      ],
+      'धमकी देकर डरा रहे हैं'),
 ];
 
 class CallCheckResult {
@@ -74,7 +127,10 @@ CallCheckResult scoreCallTranscript(String transcript) {
           ? ShieldLevel.yellow
           : ShieldLevel.green;
   final (headline, action) = switch (level) {
-    ShieldLevel.green => ('कोई खतरा नहीं मिला', 'फिर भी OTP या पैसे किसी को न दें।'),
+    ShieldLevel.green => (
+        'कोई खतरा नहीं मिला',
+        'फिर भी OTP या पैसे किसी को न दें।'
+      ),
     ShieldLevel.yellow => (
         'सावधान रहें',
         'यह कॉल संदिग्ध लग रही है। OTP या पैसे बिल्कुल न दें।'

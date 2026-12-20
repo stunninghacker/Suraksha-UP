@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'settings/app_settings.dart';
+import 'settings/language_screen.dart';
 import 'ui/shell.dart';
 
 void main() async {
@@ -13,25 +14,48 @@ class SurakshaUpApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    ThemeData theme(Brightness brightness) {
+      final scheme = ColorScheme.fromSeed(
+        seedColor: const Color(0xff145b43),
+        brightness: brightness,
+        dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+      );
+      return ThemeData(
+        colorScheme: scheme,
+        scaffoldBackgroundColor: scheme.surface,
+        useMaterial3: true,
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(minimumSize: const Size(64, 56)),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)),
+        ),
+        cardTheme: CardThemeData(
+          margin: EdgeInsets.zero,
+          elevation: 0,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        ),
+        inputDecorationTheme: const InputDecorationTheme(
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(16))),
+        ),
+      );
+    }
+
     return ListenableBuilder(
       listenable: AppSettings.instance,
-      builder: (_, __) => MaterialApp(
+      builder: (_, __) => AppSettingsScope(
+          child: MaterialApp(
         title: 'Suraksha UP',
         debugShowCheckedModeBanner: false,
         themeMode: AppSettings.instance.themeMode,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-              seedColor: const Color(0xFF1B5E20)),
-          useMaterial3: true,
-        ),
-        darkTheme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-              seedColor: const Color(0xFF1B5E20),
-              brightness: Brightness.dark),
-          useMaterial3: true,
-        ),
-        home: const Shell(),
-      ),
+        theme: theme(Brightness.light),
+        darkTheme: theme(Brightness.dark),
+        home: AppSettings.instance.language == null
+            ? const LanguageScreen()
+            : const Shell(),
+      )),
     );
   }
 }

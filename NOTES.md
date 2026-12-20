@@ -1,5 +1,34 @@
 # Suraksha UP — build notes, permission & policy risks
 
+## v0.2 demo UI and feature status
+
+- First launch offers Hindi, English and Roman Hindi, with tap-to-hear choices.
+  The language is stored locally and can be changed from the shield header or
+  Settings. The Dart language enum keeps safety copy and translations tied to
+  the existing rule identifiers. Android stores the same choice for warnings
+  generated after the Flutter UI exits. Voice uses an installed offline voice.
+- The shield displays warning levels and reasons from notification scoring.
+  The floating icon can be hidden from its controls or dropped on Remove.
+  Hiding it does not revoke notification access. Alert notifications depend on
+  the notification permission and OEM behaviour.
+- Check this call accepts a user's own description by typing or using Android's
+  on-device speech recognizer on supported Android 12+ phones. It does not
+  record, intercept, or access WhatsApp or carrier caller audio. The transcript
+  is discarded after scoring.
+- Family setup saves a phone number and code word locally. SOS can open an
+  editable SMS that the user reviews and sends, dial 1930, or open the official
+  reporting site on request. The SOS checklist is kept in memory. Reports are
+  neither pre-filled nor filed automatically. Incident packet persistence,
+  encryption and retention are not implemented.
+- Payment-during-call detection and model downloads are previews. The model
+  screen uses available RAM and storage to show which tier fits, with Lite as
+  the active mode. The Android release manifest removes inherited INTERNET
+  permission. Reporting opens an external browser.
+- Physical-device verification is still needed for overlay behaviour over
+  WhatsApp and UPI apps, OEM background limits, installed Hindi/English voices,
+  notification access, offline speech recognition and battery use. The notes
+  below record the original demo architecture and constraints.
+
 Branch `suraksha-up`, built on top of ScamShield. Design language:
 deep green + restrained saffron, solid colours, Hindi-first, large
 touch targets, shield motif. No gradients/glassmorphism/chat bubbles.

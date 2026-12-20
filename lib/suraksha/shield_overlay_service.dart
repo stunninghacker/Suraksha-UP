@@ -13,6 +13,7 @@ library;
 
 import 'package:flutter/services.dart';
 
+import '../settings/app_language.dart';
 import 'shield_state.dart';
 
 class ShieldOverlayService {
@@ -50,8 +51,35 @@ class ShieldOverlayService {
   Future<void> speakHindi(String text) =>
       _channel.invokeMethod('speakHindi', {'text': text});
 
+  Future<void> speak(String text, {String? locale}) =>
+      _channel.invokeMethod('speak', {'text': text, 'locale': locale});
+
+  Future<void> setLanguage(AppLanguage language) =>
+      _channel.invokeMethod('setLanguage', {'code': language.code});
+
+  Future<bool> isVisible() async =>
+      await _channel.invokeMethod<bool>('isVisible') ?? false;
+
+  Future<void> openNotificationSettings() =>
+      _channel.invokeMethod('openNotificationSettings');
+
+  Future<void> requestAlertPermission() =>
+      _channel.invokeMethod('requestAlertPermission');
+
+  Future<String?> listenOnce() => _channel.invokeMethod<String>('listenOnce');
+
+  Future<void> cancelListening() => _channel.invokeMethod('cancelListening');
+
+  Future<void> openReport() => _channel.invokeMethod('openReport');
+
+  Future<void> composeFamilyMessage(String phone, String text) => _channel
+      .invokeMethod('composeFamilyMessage', {'phone': phone, 'text': text});
+
   /// Dials 1930 (national cybercrime helpline) via ACTION_DIAL.
   /// Dial, not call: the user presses the final call button, so no
   /// CALL_PHONE permission is needed.
   Future<void> dial1930() => _channel.invokeMethod('dial1930');
+
+  Future<void> dialContact(String number) =>
+      _channel.invokeMethod('dialContact', {'number': number});
 }

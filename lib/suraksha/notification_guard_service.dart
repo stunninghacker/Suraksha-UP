@@ -9,11 +9,14 @@ library;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'notification_guard.dart';
 import 'shield_overlay_service.dart';
 import 'shield_state.dart';
+import '../settings/app_settings.dart';
+import 'safety_copy.dart';
 
 class NotificationGuardService {
   NotificationGuardService({
@@ -27,6 +30,7 @@ class NotificationGuardService {
   StreamSubscription<dynamic>? _sub;
   TrustedSenders _trusted = TrustedSenders();
   ShieldState _current = ShieldState.safe(DateTime.now());
+  final updates = ValueNotifier<GuardResult?>(null);
 
   static const _prefsKey = 'suraksha_trusted_senders';
 
@@ -66,12 +70,31 @@ class NotificationGuardService {
     final guard = NotificationGuard(trusted: _trusted);
     final result = guard.evaluate(n);
     if (result.level.isAlert) {
-      _current = _current
-          .decayed(DateTime.now())
-          .escalate(result.toShieldState(DateTime.now()));
-      _shield.showAlert(_current);
+      final now = DateTime.now();
+      final next = _current.decayed(now).escalate(result.toShieldState(now));
+      if (!identical(next, _current)) {
+        _current = next;
+        updates.value = result;
+        final language = AppSettings.instance.activeLanguage;
+        unawaited(_showAlert(ShieldState(
+          level: next.level,
+          hindiHeadline: safetyHeadline(language, next.level),
+          hindiAction: safetyAction(language, next.level),
+          since: next.since,
+        )));
+      }
     }
     return result;
+  }
+
+  Future<void> _showAlert(ShieldState state) async {
+    try {
+      await _shield.showAlert(state);
+    } on PlatformException {
+      // The in-app status remains available when Android blocks an overlay.
+    } on MissingPluginException {
+      // The native overlay runs on Android only.
+    }
   }
 
   Future<void> stop() async {

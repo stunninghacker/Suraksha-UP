@@ -15,33 +15,40 @@ import java.util.Locale
 object HindiVoice {
     private var tts: TextToSpeech? = null
     private var ready = false
-    private var pending: String? = null
+    private var pending: Pair<String, String>? = null
+    private var failed = false
 
     fun init(context: Context) {
         if (tts != null) return
+        failed = false
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val result = tts?.setLanguage(Locale("hi", "IN"))
-                if (result == TextToSpeech.LANG_MISSING_DATA ||
-                    result == TextToSpeech.LANG_NOT_SUPPORTED
-                ) {
-                    tts?.language = Locale.getDefault()
-                }
                 tts?.setSpeechRate(0.92f) // slightly slow: elderly listeners
                 ready = true
-                pending?.let { speak(it) }
-                pending = null
-            }
+                pending?.let { (text, tag) -> speak(text, tag) }
+            } else failed = true
+            pending = null
         }
     }
 
-    fun speak(text: String) {
-        if (text.isBlank()) return
+    fun speak(text: String, tag: String = "hi-IN") {
+        if (text.isBlank() || failed) return
         if (!ready) {
-            pending = text
+            pending = text to tag
             return
         }
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "suraksha-warning")
+        val engine = tts ?: return
+        val requested = Locale.forLanguageTag(tag)
+        val voices = engine.voices.orEmpty().filter {
+            !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features
+        }
+        val voice = voices.firstOrNull { it.locale == requested }
+            ?: voices.firstOrNull { it.locale.language == requested.language }
+            ?: voices.firstOrNull { it.locale.language == Locale.getDefault().language }
+            ?: voices.firstOrNull() ?: return
+        if (engine.setVoice(voice) == TextToSpeech.SUCCESS) {
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "suraksha-warning")
+        }
     }
 
     fun shutdown() {
@@ -49,5 +56,6 @@ object HindiVoice {
         tts?.shutdown()
         tts = null
         ready = false
+        pending = null
     }
 }

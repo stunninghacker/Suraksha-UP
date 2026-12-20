@@ -79,9 +79,13 @@ class SurakshaNotificationListener : NotificationListenerService() {
         ShieldOverlayService.alert(
             this,
             level = level,
-            headline = if (level == "red") "धोखे की आशंका" else "सावधान रहें",
-            action = "रुकिए! OTP, PIN या पैसे किसी को न दें। " +
-                "कॉल बंद करें और परिवार से बात करें।",
+            headline = if (level == "red")
+                ShieldLanguage.text(this, "Possible scam", "धोखे की आशंका", "Dhokhe ki aashanka")
+            else ShieldLanguage.text(this, "Use caution", "सावधान रहें", "Saavdhan rahein"),
+            action = ShieldLanguage.text(this,
+                "Do not share OTPs, PINs or money. Hang up and talk to someone you trust.",
+                "OTP, PIN या पैसे न दें। कॉल बंद करके किसी भरोसेमंद व्यक्ति से बात करें।",
+                "OTP, PIN ya paise na dein. Call kaat kar kisi bharosemand vyakti se baat karein."),
             speak = true,
         )
     }

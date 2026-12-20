@@ -5,13 +5,23 @@ library;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_language.dart';
+
 class AppSettings extends ChangeNotifier {
   static final AppSettings instance = AppSettings._();
   AppSettings._();
 
+  static AppSettings watch(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<AppSettingsScope>()
+          ?.notifier ??
+      instance;
+
   bool darkMode = false;
   bool familyMode = false;
   String trustedContact = '';
+  AppLanguage? language;
+  AppLanguage get activeLanguage => language ?? AppLanguage.hindi;
 
   bool _loaded = false;
 
@@ -23,18 +33,25 @@ class AppSettings extends ChangeNotifier {
       darkMode = p.getBool('suraksha_dark') ?? false;
       familyMode = p.getBool('suraksha_family') ?? false;
       trustedContact = p.getString('suraksha_contact') ?? '';
+      language = AppLanguage.fromCode(p.getString('suraksha_language'));
       notifyListeners();
     } catch (_) {}
   }
 
   ThemeMode get themeMode => darkMode ? ThemeMode.dark : ThemeMode.light;
 
+  Future<void> setLanguage(AppLanguage value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('suraksha_language', value.code);
+    language = value;
+    notifyListeners();
+  }
+
   Future<void> setDark(bool v) async {
     darkMode = v;
     notifyListeners();
     try {
-      (await SharedPreferences.getInstance())
-          .setBool('suraksha_dark', v);
+      (await SharedPreferences.getInstance()).setBool('suraksha_dark', v);
     } catch (_) {}
   }
 
@@ -42,8 +59,7 @@ class AppSettings extends ChangeNotifier {
     familyMode = v;
     notifyListeners();
     try {
-      (await SharedPreferences.getInstance())
-          .setBool('suraksha_family', v);
+      (await SharedPreferences.getInstance()).setBool('suraksha_family', v);
     } catch (_) {}
   }
 
@@ -55,4 +71,9 @@ class AppSettings extends ChangeNotifier {
           .setString('suraksha_contact', trustedContact);
     } catch (_) {}
   }
+}
+
+class AppSettingsScope extends InheritedNotifier<AppSettings> {
+  AppSettingsScope({super.key, required super.child})
+      : super(notifier: AppSettings.instance);
 }

@@ -1,64 +1,74 @@
-/// Bottom-navigation shell: Suraksha · Home · Lens · Radar · History · Settings.
-library;
-
 import 'package:flutter/material.dart';
-import 'history_screen.dart';
-import 'home_screen.dart';
-import 'lens_screen.dart';
-import 'radar_screen.dart';
-import 'settings_screen.dart';
+
+import '../settings/app_settings.dart';
 import '../suraksha/suraksha_screen.dart';
+import 'safety_scan_screen.dart';
+import 'settings_screen.dart';
 
 class Shell extends StatefulWidget {
   const Shell({super.key});
+
   @override
   State<Shell> createState() => _ShellState();
 }
 
 class _ShellState extends State<Shell> {
-  int _i = 0;
-
-  static const _tabs = [
-    SurakshaScreen(),
-    HomeScreen(),
-    LensScreen(),
-    RadarScreen(),
-    HistoryScreen(),
-    SettingsScreen(),
+  int _selected = 0;
+  late final _tabs = [
+    const SurakshaScreen(),
+    SafetyScanScreen(onShare: () {
+      if (mounted) setState(() => _selected = 1);
+    }),
+    const SettingsScreen(),
   ];
 
   @override
   Widget build(BuildContext context) {
+    final l = AppSettings.watch(context).activeLanguage;
     return Scaffold(
-      body: IndexedStack(index: _i, children: _tabs),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          for (var index = 0; index < _tabs.length; index++)
+            IgnorePointer(
+              ignoring: _selected != index,
+              child: ExcludeSemantics(
+                excluding: _selected != index,
+                child: AnimatedOpacity(
+                  opacity: _selected == index ? 1 : 0,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  child: TickerMode(
+                    enabled: _selected == index,
+                    child: _tabs[index],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _i,
-        onDestinationSelected: (v) => setState(() => _i = v),
-        destinations: const [
+        animationDuration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        selectedIndex: _selected,
+        onDestinationSelected: (index) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          setState(() => _selected = index);
+        },
+        destinations: [
           NavigationDestination(
-              icon: Icon(Icons.gpp_good_outlined),
-              selectedIcon: Icon(Icons.gpp_good),
-              label: 'सुरक्षा'),
+              icon: const Icon(Icons.shield_outlined),
+              selectedIcon: const Icon(Icons.shield_rounded),
+              label: l.text('Shield', 'ढाल', 'Shield')),
           NavigationDestination(
-              icon: Icon(Icons.shield_outlined),
-              selectedIcon: Icon(Icons.shield),
-              label: 'Home'),
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+              label: l.text('Scan', 'जाँच', 'Jaanch')),
           NavigationDestination(
-              icon: Icon(Icons.qr_code_scanner_outlined),
-              selectedIcon: Icon(Icons.qr_code_scanner),
-              label: 'Lens'),
-          NavigationDestination(
-              icon: Icon(Icons.radar_outlined),
-              selectedIcon: Icon(Icons.radar),
-              label: 'Radar'),
-          NavigationDestination(
-              icon: Icon(Icons.history_outlined),
-              selectedIcon: Icon(Icons.history),
-              label: 'History'),
-          NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              selectedIcon: Icon(Icons.settings),
-              label: 'Settings'),
+              icon: const Icon(Icons.settings_outlined),
+              selectedIcon: const Icon(Icons.settings_rounded),
+              label: l.text('Settings', 'सेटिंग', 'Settings')),
         ],
       ),
     );

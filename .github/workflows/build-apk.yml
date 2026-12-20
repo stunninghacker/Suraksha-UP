@@ -2,10 +2,12 @@ name: Build and release APK
 on:
   workflow_dispatch:
   push:
-    tags: ["v0.1.0-demo"]
+    tags: ["v0.2.0-demo"]
 permissions:
   contents: write
-concurrency: suraksha-up-v0.1.0-demo
+env:
+  DEMO_TAG: v0.2.0-demo
+concurrency: suraksha-up-demo-release
 defaults:
   run:
     shell: bash
@@ -43,7 +45,7 @@ jobs:
       - run: flutter build apk --release
       - name: Verify release signature and package APK
         run: |
-          apk=SurakshaUP-v0.1.0-demo.apk
+          apk="SurakshaUP-$DEMO_TAG.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "$apk"
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           if [[ -z "$apksigner" ]]; then
@@ -63,21 +65,28 @@ jobs:
             exit 1
           fi
           echo "::notice title=Verified release signer::SHA-256 $actual"
+          permissions=$("$(dirname "$apksigner")/aapt2" dump permissions "$apk")
+          if grep -Eq "(^|[[:space:]'])android\.permission\.INTERNET([[:space:]']|$)" <<< "$permissions"; then
+            echo '::error title=Release permissions::The merged APK requests INTERNET.'
+            exit 1
+          fi
           sha256sum "$apk" > "$apk.sha256"
           sha256sum --check "$apk.sha256"
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0-demo
+          tag_name: ${{ env.DEMO_TAG }}
           target_commitish: ${{ github.sha }}
-          name: Suraksha UP v0.1.0-demo
+          name: Suraksha UP ${{ env.DEMO_TAG }}
           fail_on_unmatched_files: true
           files: |
-            SurakshaUP-v0.1.0-demo.apk
-            SurakshaUP-v0.1.0-demo.apk.sha256
+            SurakshaUP-${{ env.DEMO_TAG }}.apk
+            SurakshaUP-${{ env.DEMO_TAG }}.apk.sha256
           body: |
             Demo build of Suraksha UP — Hindi voice-first anti-fraud guardian for Uttar Pradesh, on-device, built on the ScamShield engine.
 
             Signing: verified release keystore (suraksha-up)
             Verify the download with the attached .sha256 file.
 
-            Unverified / honest limits: no physical-device verification yet (overlay over WhatsApp/UPI apps, OEM background-kill behaviour, Hindi TTS voice availability, notification listener on OEM skins, battery impact). Speech-to-text wiring, family sending UI, portal pre-fill and model download are TODO. See NOTES.md in the repo. Layered scam interruption, not universal call interception — WhatsApp caller audio is inaccessible on Android and is never claimed.
+            Choose Hindi, English or Hinglish. The floating shield can be hidden from its controls or by dropping it on Remove. Call check accepts your spoken description on phones with offline recognition support. Family alerts open an editable SMS. SOS links to official reporting after your approval.
+
+            Device verification is pending for overlays over WhatsApp/UPI, background behaviour, installed voices, notification access and battery use. Payment-during-call detection and model downloads are previews. SOS does not auto-file or pre-fill reports. Suraksha provides layered scam interruption and has no access to WhatsApp caller audio.
