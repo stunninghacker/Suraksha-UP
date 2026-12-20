@@ -10,6 +10,7 @@ import 'package:suraksha_up/suraksha/rehearsal_copy.dart';
 import 'package:suraksha_up/suraksha/risk_card.dart';
 import 'package:suraksha_up/suraksha/safety_copy.dart';
 import 'package:suraksha_up/suraksha/safety_tools.dart';
+import 'package:suraksha_up/suraksha/suraksha_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -90,5 +91,41 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
     expect(find.text('Stop further payments and end contact.'), findsOneWidget);
+  });
+
+  testWidgets('shield status uses the foreground paired with its panel color',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = AppSettings.instance;
+    settings.language = AppLanguage.english;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const shield = MethodChannel('suraksha/shield');
+    const notifications = MethodChannel('suraksha/notifications');
+    messenger.setMockMethodCallHandler(
+        shield, (call) async => call.method == 'isVisible' ? false : null);
+    messenger.setMockMethodCallHandler(notifications, (_) async => null);
+    addTearDown(() {
+      settings.language = null;
+      messenger.setMockMethodCallHandler(shield, null);
+      messenger.setMockMethodCallHandler(notifications, null);
+    });
+    final scheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xff145b43),
+      dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+    );
+    await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(colorScheme: scheme), home: const SurakshaScreen()));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.text('No active warning')).style?.color,
+        scheme.onPrimaryContainer);
+    expect(
+        tester
+            .widget<Text>(find.text('Floating shield is hidden'))
+            .style
+            ?.color,
+        scheme.onPrimaryContainer);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 }

@@ -141,6 +141,13 @@ class _SurakshaScreenState extends State<SurakshaScreen>
     final level = _guard.current.decayed(DateTime.now()).level;
     final latest = level.isAlert ? _guard.updates.value : null;
     final duration = motion(context, 220);
+    final (heroBackground, heroForeground) = switch (level) {
+      ShieldLevel.red => (colors.errorContainer, colors.onErrorContainer),
+      ShieldLevel.yellow => colors.brightness == Brightness.dark
+          ? (const Color(0xff594016), const Color(0xffffebbd))
+          : (const Color(0xffffebbd), const Color(0xff493000)),
+      ShieldLevel.green => (colors.primaryContainer, colors.onPrimaryContainer),
+    };
     return Scaffold(
       appBar: AppBar(
         title: const Text('Suraksha UP'),
@@ -172,11 +179,7 @@ class _SurakshaScreenState extends State<SurakshaScreen>
                 duration: duration,
                 padding: const EdgeInsets.fromLTRB(22, 20, 22, 24),
                 decoration: BoxDecoration(
-                  color: level == ShieldLevel.red
-                      ? colors.errorContainer
-                      : level == ShieldLevel.yellow
-                          ? colors.tertiaryContainer
-                          : colors.primaryContainer,
+                  color: heroBackground,
                   borderRadius: BorderRadius.circular(28),
                 ),
                 child: Column(
@@ -196,7 +199,9 @@ class _SurakshaScreenState extends State<SurakshaScreen>
                         style: Theme.of(context)
                             .textTheme
                             .headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.w800)),
+                            ?.copyWith(
+                                color: heroForeground,
+                                fontWeight: FontWeight.w800)),
                     const SizedBox(height: 6),
                     Text(
                         _floating
@@ -209,12 +214,18 @@ class _SurakshaScreenState extends State<SurakshaScreen>
                                 'तैरती ढाल छिपी है',
                                 'Floating shield chhupi hai'),
                         textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyLarge),
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyLarge
+                            ?.copyWith(color: heroForeground)),
                     const SizedBox(height: 16),
                     FilledButton.icon(
                       onPressed: _busy ? null : _toggleShield,
                       style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(60)),
+                        minimumSize: const Size.fromHeight(60),
+                        backgroundColor: heroForeground,
+                        foregroundColor: heroBackground,
+                      ),
                       icon: Icon(_floating
                           ? Icons.visibility_off_outlined
                           : Icons.shield_outlined),
