@@ -1,0 +1,57 @@
+/// Dart side of the floating shield overlay.
+///
+/// The overlay itself is a native Android view (ShieldOverlayService.kt)
+/// drawn with WindowManager TYPE_APPLICATION_OVERLAY, so it floats over
+/// other apps and keeps working when the Flutter UI is backgrounded.
+/// This class is only the control channel.
+///
+/// Fallback contract: if overlay permission is denied, or the
+/// foreground app blocks overlays (some banking apps do), [showAlert]
+/// falls back to a high-priority notification + Hindi text-to-speech
+/// on the native side. The user is never left with no warning.
+library;
+
+import 'package:flutter/services.dart';
+
+import 'shield_state.dart';
+
+class ShieldOverlayService {
+  ShieldOverlayService({MethodChannel? channel})
+      : _channel = channel ?? const MethodChannel('suraksha/shield');
+
+  final MethodChannel _channel;
+
+  /// Whether the user has granted "draw over other apps".
+  Future<bool> canDrawOverlays() async =>
+      await _channel.invokeMethod<bool>('canDrawOverlays') ?? false;
+
+  /// Opens the system settings screen for overlay permission.
+  /// Returns immediately; re-check [canDrawOverlays] on resume.
+  Future<void> requestOverlayPermission() =>
+      _channel.invokeMethod('requestOverlayPermission');
+
+  /// Starts the floating shield service (green state).
+  Future<void> startShield() => _channel.invokeMethod('startShield');
+
+  Future<void> stopShield() => _channel.invokeMethod('stopShield');
+
+  /// Pushes a new shield state. [speak] asks the native side to read
+  /// the Hindi headline + action aloud (used for yellow/red only —
+  /// green is silence by design).
+  Future<void> showAlert(ShieldState state, {bool speak = true}) {
+    return _channel.invokeMethod('showAlert', {
+      ...state.toChannelMap(),
+      'speak': speak && state.level.isAlert,
+    });
+  }
+
+  /// Speaks arbitrary Hindi text via on-device TTS (hi-IN). Used by
+  /// the risk card so voice and card always say the same thing.
+  Future<void> speakHindi(String text) =>
+      _channel.invokeMethod('speakHindi', {'text': text});
+
+  /// Dials 1930 (national cybercrime helpline) via ACTION_DIAL.
+  /// Dial, not call: the user presses the final call button, so no
+  /// CALL_PHONE permission is needed.
+  Future<void> dial1930() => _channel.invokeMethod('dial1930');
+}

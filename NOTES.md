@@ -1,0 +1,83 @@
+# Suraksha UP — build notes, permission & policy risks
+
+Branch `suraksha-up`, built on top of ScamShield. Design language:
+deep green + restrained saffron, solid colours, Hindi-first, large
+touch targets, shield motif. No gradients/glassmorphism/chat bubbles.
+
+## Feature 1 — Floating shield overlay
+- Native `ShieldOverlayService.kt` (WindowManager
+  TYPE_APPLICATION_OVERLAY) + Dart control channel `suraksha/shield`.
+- Permissions: `SYSTEM_ALERT_WINDOW` (special access, user grants in
+  system settings), `FOREGROUND_SERVICE` (specialUse type),
+  `POST_NOTIFICATIONS`, `VIBRATE`.
+- **Play policy risk:** overlay + foreground-service specialUse both
+  need justification in Play Console; declare the anti-fraud purpose
+  with a demo video. Apps that abuse overlays get rejected — ours only
+  draws a shield bubble + warning panel, never mimics system UI,
+  never covers credential entry to harvest input.
+- **Banking apps** may block/hide overlays on their screens. Fallback:
+  high-priority notification + Hindi TTS (`showFallbackNotification`).
+- Hindi TTS uses the phone's built-in engine (hi-IN). If the Hindi
+  voice pack is missing, falls back to default locale — verify on a
+  real low-end phone; some OEMs ship without Hindi TTS data.
+- NOT verified without a physical device: overlay drag/tap behaviour,
+  OEM background-kill behaviour (Xiaomi/Oppo/Vivo aggressively kill
+  foreground services), TTS voice availability, vibration patterns.
+
+## Feature 2 — Notification guard
+- `SurakshaNotificationListener` (NotificationListenerService). User
+  must enable in Settings > Notification access; we cannot request it
+  with a runtime dialog, only deep-link to settings.
+- **Play policy risk:** notification access is sensitive; Play
+  requires a prominent disclosure + declaration. Justification:
+  on-device scam detection, no data leaves the phone, message bodies
+  are scored in memory and never stored, OTP values never persisted.
+- Privacy: the Dart guard returns only level/reasons/sender-hash;
+  notification text is never written to disk or logs.
+- If the Flutter engine is dead (app swiped away), the native
+  keyword fallback still raises the shield; full rule-engine scoring
+  resumes when the app next runs. Honest limit, not faked.
+- WhatsApp call audio is NOT accessible (Android restriction). The
+  guard uses signals around the call (trap message during call,
+  payment app during call in a later feature), never call recording.
+
+## Feature 3 — Explainable Fraud Risk Card
+- Reasons are generated only from signals that actually fired;
+  Hindi copy per signal id, one clear action, voice reads the same
+  text as the card shows.
+- No new permissions.
+
+## General
+- No INTERNET permission added. No analytics, no accounts, no cloud.
+- Everything above needs on-device verification before any demo claim:
+  overlay over WhatsApp/UPI apps, notification listener on OEM skins,
+  Hindi TTS quality, battery impact of the foreground service.
+
+## Features 4-11 (logic + demo slice)
+- 4 Check-this-call: phrase scoring in Dart; native Hindi STT wiring
+  (SpeechRecognizer, tap-only mic) still TODO on device. WhatsApp
+  caller audio is inaccessible — never claimed otherwise.
+- 5 Payment-during-call: decision logic done; foreground-app
+  detection needs Usage Access permission (user grants in settings)
+  or accessibility. We will use Usage Access only; native reporter
+  still TODO. Play declaration required for usage access.
+- 6 Family: models + code-word prompt + incident packet done;
+  setup UI and SMS/share sending still TODO.
+- 7 SOS: checklist state machine + golden-hour clock done; dial
+  1930 wired; portal Custom Tab + packet encryption/auto-delete
+  still TODO. No silent auto-filing claim (no NCRP API).
+- 8 Rehearsal: 4 Hindi scenarios, playable in app (Suraksha tab).
+- 9 Contact verifier: offline directory + exact-match verification;
+  bank numbers must be re-verified against official sites pre-release.
+- 10 QR check: Hindi explanation over existing QR classifier;
+  camera entry exists via Lens tab.
+- 11 Model picker: tier logic + dropdown in Suraksha tab; actual
+  model download/hash-verify/RAM detection still TODO.
+- Demo slice: Suraksha tab (shield status, start shield, demo alert,
+  rehearsal, model picker, official contacts).
+
+## Rebrand (new project, not appended to ScamShield repo)
+- App name Suraksha UP, package suraksha_up, applicationId
+  com.surakshaup.app.suraksha_up, README with honest attribution:
+  built on Samarth's own ScamShield engine. Original repo untouched.
+  Nothing pushed to GitHub; awaiting Samarth's approval.

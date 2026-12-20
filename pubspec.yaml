@@ -1,0 +1,35 @@
+name: suraksha_up
+description: Suraksha UP — voice-first on-device anti-fraud guardian for Uttar Pradesh. Nothing leaves your phone.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # On-device LLM (MediaPipe LLM Inference wrapper). The model file is NOT
+  # committed — drop your own .task into assets/models/ (fallback explains
+  # without it; verdicts are identical either way).
+  flutter_gemma: ^0.9.0
+  # Offline OCR (on-device text recognition, no network after model on-device)
+  google_mlkit_text_recognition: ^0.15.0
+  # Receive shared text + images from other apps (SMS/WhatsApp -> Share -> ScamShield)
+  receive_sharing_intent: ^1.8.0
+  shared_preferences: ^2.3.2
+  path_provider: ^2.1.4
+  mobile_scanner: ^7.4.2
+  image_picker: ^1.2.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    # Place your Gemma .task file here, e.g. assets/models/gemma-3-1b-it.task
+    # See README.md "Where to place the Gemma model file".
+    - assets/models/
