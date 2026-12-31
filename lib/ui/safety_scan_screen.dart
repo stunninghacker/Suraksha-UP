@@ -147,6 +147,53 @@ class _SafetyScanScreenState extends State<SafetyScanScreen> {
                   'Message or link', 'संदेश या लिंक', 'Message ya link')),
         ),
         const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            ActionChip(
+              avatar: const Icon(Icons.warning_amber_rounded, size: 16),
+              label: Text(l.text(
+                'Try Hindi scam',
+                'हिंदी धोखा जांचें',
+                'Hindi scam try karein',
+              )),
+              onPressed: _reading
+                  ? null
+                  : () => unawaited(_check(
+                        'आपका खाता आज बंद हो जाएगा। तुरंत अपना ओटीपी बताएं।',
+                      )),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.qr_code_2_rounded, size: 16),
+              label: Text(l.text(
+                'Try refund QR',
+                'रिफंड QR जांचें',
+                'Refund QR try karein',
+              )),
+              onPressed: _reading
+                  ? null
+                  : () => unawaited(_check(
+                        'upi://pay?pa=cashback-claim@ybl&pn=RefundDesk&am=4999',
+                        qr: true,
+                      )),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.check_circle_outline_rounded, size: 16),
+              label: Text(l.text(
+                'Try safe OTP',
+                'सही OTP जांचें',
+                'Sahi OTP try karein',
+              )),
+              onPressed: _reading
+                  ? null
+                  : () => unawaited(_check(
+                        'Your OTP is 482913. Valid for 10 minutes. Do not share it.',
+                      )),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         FilledButton(
             onPressed: _reading ? null : () => unawaited(_check(_input.text)),
             style:

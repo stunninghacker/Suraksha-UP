@@ -6,137 +6,360 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.view.View
+import android.view.animation.LinearInterpolator
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
-/** Original shield puppet. A short idle cycle sleeps between movements. */
+/**
+ * Cute floating shield companion ("Suraksha Saathi") matching lib/avatar/suraksha_avatar.dart.
+ *
+ * Animations:
+ * - normal ("green"): gentle breathing bob/nod/bounce + cheerful blink cycle
+ * - listening ("listening"): continuous sound-wave ripple rings, tilted attentive
+ *   posture, wide glossy eyes, cupped ear hand, and animated 3-bar equalizer badge
+ * - alert ("yellow" / "red"): steady warning pulse ring + raised shield posture + '!'
+ */
 internal class ShieldMascot(context: Context) : View(context) {
     var signal = "green"
-        set(value) { field = value; invalidate() }
+        set(value) {
+            if (field == value) return
+            field = value
+            restartAnimation(windowVisibility)
+            invalidate()
+        }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
     private val crest = Path().apply {
-        moveTo(60f, 22f)
-        cubicTo(72f, 28f, 83f, 28f, 94f, 32f)
-        cubicTo(97f, 69f, 81f, 90f, 60f, 100f)
-        cubicTo(37f, 89f, 23f, 67f, 26f, 32f)
-        cubicTo(37f, 28f, 48f, 28f, 60f, 22f)
+        moveTo(60f, 23f)
+        cubicTo(74f, 29f, 86f, 29f, 96f, 34f)
+        cubicTo(99f, 71f, 83f, 93f, 60f, 103f)
+        cubicTo(37f, 93f, 21f, 71f, 24f, 34f)
+        cubicTo(34f, 29f, 46f, 29f, 60f, 23f)
         close()
     }
+    private val innerRim = Path().apply {
+        moveTo(60f, 27.5f)
+        cubicTo(72f, 32.5f, 82f, 32.8f, 91f, 37f)
+        cubicTo(93.5f, 69f, 79.5f, 88.5f, 60f, 97.5f)
+        cubicTo(40.5f, 88.5f, 26.5f, 69f, 29f, 37f)
+        cubicTo(38f, 32.8f, 48f, 32.5f, 60f, 27.5f)
+        close()
+    }
+
     private var phase = 0f
     private var move = "float"
     private var travel = .5f
     private var animator: ValueAnimator? = null
-    private val idle = object : Runnable {
+
+    private val idleLoop = object : Runnable {
         override fun run() {
             if (!isAttachedToWindow || windowVisibility != VISIBLE) return
-            if (ValueAnimator.areAnimatorsEnabled() && signal == "green") {
-                val settings = settings(context)
-                move = settings.getString("avatar_move", "float") ?: "float"
-                travel = settings.getFloat("avatar_travel", .5f)
-                val speed = settings.getFloat("avatar_speed", 1f).coerceIn(.6f, 1.6f)
-                if (travel > 0f) {
-                    animator?.cancel()
-                    animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                        duration = (2000 / speed).toLong()
-                        addUpdateListener {
-                            phase = it.animatedValue as Float
-                            invalidate()
-                        }
-                        start()
-                    }
-                }
+            if (signal != "green") return
+            if (!ValueAnimator.areAnimatorsEnabled()) return
+            loadSettings()
+            if (travel > 0f) {
+                startAnimator(durationMs = (2400 / speed()).toLong(), repeat = false)
             }
-            postDelayed(this, 8500L)
+            postDelayed(this, 6200L)
+        }
+    }
+
+    private fun loadSettings() {
+        val prefs = settings(context)
+        move = prefs.getString("avatar_move", "float") ?: "float"
+        travel = prefs.getFloat("avatar_travel", .5f).coerceIn(0f, 1f)
+    }
+
+    private fun speed(): Float =
+        settings(context).getFloat("avatar_speed", 1f).coerceIn(.6f, 1.6f)
+
+    private fun startAnimator(durationMs: Long, repeat: Boolean) {
+        animator?.cancel()
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs.coerceAtLeast(350L)
+            interpolator = LinearInterpolator()
+            if (repeat) repeatCount = ValueAnimator.INFINITE
+            addUpdateListener {
+                phase = it.animatedValue as Float
+                invalidate()
+            }
+            start()
         }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        restartIdle(windowVisibility)
+        restartAnimation(windowVisibility)
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        restartIdle(visibility)
-    }
-
-    private fun restartIdle(visibility: Int) {
-        removeCallbacks(idle)
-        if (visibility == VISIBLE && isAttachedToWindow) postDelayed(idle, 500L)
-        else {
-            animator?.cancel()
-            animator = null
-            phase = 0f
-        }
+        restartAnimation(visibility)
     }
 
     override fun onDetachedFromWindow() {
-        removeCallbacks(idle)
+        stopAll()
+        super.onDetachedFromWindow()
+    }
+
+    private fun stopAll() {
+        removeCallbacks(idleLoop)
         animator?.cancel()
         animator = null
-        super.onDetachedFromWindow()
+        phase = 0f
+    }
+
+    private fun restartAnimation(visibility: Int) {
+        stopAll()
+        if (visibility != VISIBLE || !isAttachedToWindow) return
+        if (!ValueAnimator.areAnimatorsEnabled()) return
+        loadSettings()
+        when (signal) {
+            "listening" -> startAnimator(durationMs = 1150L, repeat = true)
+            "red", "yellow" -> startAnimator(durationMs = 1400L, repeat = true)
+            else -> postDelayed(idleLoop, 450L)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val tilt = if (signal == "green") sin(phase * 2f * PI).toFloat() * travel else 0f
-        val dy = if (move == "bounce") -abs(tilt) * 8f else tilt * 4f
-        val ink = 0xff123d35.toInt()
-        val fill = when (signal) {
-            "red" -> 0xff9f3a2d.toInt()
-            "yellow" -> 0xff8a5a1a.toInt()
-            else -> 0xff26987a.toInt()
+        val isListening = signal == "listening"
+        val isRed = signal == "red"
+        val isYellow = signal == "yellow"
+        val isAlert = isRed || isYellow
+        val rad = phase * 2f * PI.toFloat()
+        val swing = sin(rad)
+
+        val dy = when {
+            isListening -> -2.5f + swing * 2.4f
+            isAlert -> sin(rad * 2f) * 1.2f
+            move == "bounce" -> -abs(swing) * 7.5f * travel
+            else -> swing * 4.2f * travel
         }
-        fun color(value: Int) { paint.style = Paint.Style.FILL; paint.color = value }
-        fun line(width: Float) {
+        val tilt = when {
+            isListening -> -10f + swing * 3f
+            move == "nod" && !isAlert -> swing * 8f * travel
+            else -> swing * 2.8f * travel
+        }
+
+        val ink = 0xff12382d.toInt()
+        val bodyFill = when {
+            isRed -> 0xffb3261e.toInt()
+            isYellow -> 0xffc97d1d.toInt()
+            else -> 0xff1f8a6b.toInt()
+        }
+        val bodyEdge = when {
+            isRed -> 0xff8c1b15.toInt()
+            isYellow -> 0xff9e5e10.toInt()
+            else -> 0xff156850.toInt()
+        }
+        val faceFill = if (isAlert) 0xfffff2d6.toInt() else 0xffdff4e8.toInt()
+        val saffron = 0xffe8832a.toInt()
+        val gold = 0xffffc45c.toInt()
+        val paper = 0xfffff8e7.toInt()
+        val cheek = 0xfff49a7e.toInt()
+
+        fun fill(color: Int) {
+            paint.style = Paint.Style.FILL
+            paint.color = color
+        }
+
+        fun line(width: Float, color: Int) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = width
             paint.strokeCap = Paint.Cap.ROUND
-            paint.color = ink
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.color = color
+        }
+
+        fun withAlpha(color: Int, alpha: Float): Int {
+            val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
+            return (color and 0x00ffffff) or (a shl 24)
         }
 
         canvas.save()
         canvas.scale(width / 120f, height / 120f)
-        color(Color.WHITE)
+
+        // Outer soft paper badge disk for legibility over any app wallpaper.
+        fill(Color.WHITE)
         canvas.drawCircle(60f, 60f, 57f, paint)
-        color(0xffdbf0e5.toInt())
-        canvas.drawCircle(60f, 60f, 51f, paint)
-        canvas.translate(0f, dy)
-        if (move == "nod") canvas.rotate(tilt * 8f, 60f, 61f)
-        line(6f)
-        canvas.drawLine(31f, 63f, 18f, 70f, paint)
-        canvas.drawLine(89f, 63f, 101f, 70f, paint)
-        color(0xfffff6d9.toInt())
-        canvas.drawCircle(17f, 71f, 5f, paint)
-        canvas.drawCircle(103f, 71f, 5f, paint)
-        color(fill)
-        canvas.drawPath(crest, paint)
-        line(4f)
-        canvas.drawPath(crest, paint)
-        color(if (signal == "green") 0xffa8e4c6.toInt() else 0xffffeed3.toInt())
-        canvas.drawRoundRect(36f, 40f, 84f, 74f, 16f, 16f, paint)
-        if (signal == "green" && phase in .83f .. .89f) {
-            line(2f)
-            canvas.drawLine(46f, 55f, 52f, 55f, paint)
-            canvas.drawLine(68f, 55f, 74f, 55f, paint)
-        } else {
-            color(ink)
-            canvas.drawOval(46.5f, 51.5f, 51.5f, 58.5f, paint)
-            canvas.drawOval(68.5f, 51.5f, 73.5f, 58.5f, paint)
+        fill(
+            when {
+                isRed -> 0xfffbe6e4.toInt()
+                isYellow -> 0xfffff3db.toInt()
+                isListening -> 0xffe5f5ed.toInt()
+                else -> 0xffdff0e5.toInt()
+            },
+        )
+        canvas.drawCircle(60f, 60f, 52f, paint)
+
+        // Pulsing rings for listening / alert states.
+        if (isListening || isAlert) {
+            for (i in 0..1) {
+                val wave = (phase + i * .5f) % 1f
+                val r = 42f + wave * 15f
+                val ringColor = when {
+                    isRed -> 0xffb3261e.toInt()
+                    isYellow -> 0xffc97d1d.toInt()
+                    i == 0 -> saffron
+                    else -> 0xff1f8a6b.toInt()
+                }
+                line(3.0f, withAlpha(ringColor, (1f - wave) * .65f))
+                canvas.drawCircle(60f, 60f, r, paint)
+            }
         }
-        line(2.5f)
-        if (signal == "green") canvas.drawArc(55f, 56f, 65f, 69f, 20f, 140f, false, paint)
-        else canvas.drawLine(56f, 65f, 64f, 65f, paint)
-        color(0xfffff6d9.toInt())
-        canvas.drawCircle(60f, 82f, 8f, paint)
-        line(2.2f)
-        canvas.drawLine(56f, 82f, 59f, 85f, paint)
-        canvas.drawLine(59f, 85f, 64f, 79f, paint)
-        color(0xffffbf62.toInt())
-        canvas.drawCircle(60f, 20f, 4.5f, paint)
+
+        canvas.translate(60f, 62f + dy)
+        canvas.rotate(tilt)
+        canvas.translate(-60f, -62f)
+
+        // Side ear tufts.
+        fill(bodyEdge)
+        rect.set(24f, 24.5f, 36f, 39.5f)
+        canvas.drawOval(rect, paint)
+        rect.set(84f, 24.5f, 96f, 39.5f)
+        canvas.drawOval(rect, paint)
+        line(2.4f, ink)
+        rect.set(24f, 24.5f, 36f, 39.5f)
+        canvas.drawOval(rect, paint)
+        rect.set(84f, 24.5f, 96f, 39.5f)
+        canvas.drawOval(rect, paint)
+
+        // Mitten hands (cupped to ear when listening!).
+        val leftY = if (isAlert) 52f else 70f - swing * 2f
+        val rightX = if (isAlert) 105f else 102f
+        val rightY = if (isListening) 55f + swing * 1.6f else if (isAlert) 52f else 70f + swing * 2f
+        line(5.8f, ink)
+        canvas.drawLine(30f, 64f, if (isAlert) 15f else 18f, leftY, paint)
+        canvas.drawLine(90f, 64f, rightX, rightY, paint)
+        fill(paper)
+        canvas.drawCircle(if (isAlert) 15f else 18f, leftY, 6f, paint)
+        canvas.drawCircle(rightX, rightY, 6f, paint)
+        line(2f, ink)
+        canvas.drawCircle(if (isAlert) 15f else 18f, leftY, 6f, paint)
+        canvas.drawCircle(rightX, rightY, 6f, paint)
+
+        // Body + subtle saffron collar band.
+        fill(bodyFill)
+        canvas.drawPath(crest, paint)
+        canvas.save()
+        canvas.clipPath(crest)
+        fill(withAlpha(bodyEdge, .35f))
+        canvas.drawRect(20f, 74f, 102f, 108f, paint)
+        fill(saffron)
+        canvas.drawRect(22f, 23f, 98f, 33f, paint)
+        canvas.restore()
+        line(1.8f, withAlpha(paper, .55f))
+        canvas.drawPath(innerRim, paint)
+        line(3.6f, ink)
+        canvas.drawPath(crest, paint)
+
+        // Face window.
+        fill(faceFill)
+        rect.set(36f, 40f, 84f, 75f)
+        canvas.drawRoundRect(rect, 18f, 18f, paint)
+        line(1.8f, withAlpha(ink, .16f))
+        canvas.drawRoundRect(rect, 18f, 18f, paint)
+
+        // Rosy cheeks.
+        fill(withAlpha(cheek, if (isAlert) .28f else .55f))
+        rect.set(39.2f, 60f, 47.7f, 65f)
+        canvas.drawOval(rect, paint)
+        rect.set(72.2f, 60f, 80.7f, 65f)
+        canvas.drawOval(rect, paint)
+
+        // Eyebrows for alert / listening.
+        if (isAlert) {
+            line(2.4f, ink)
+            canvas.drawLine(43f, 47.5f, 52f, 50.5f, paint)
+            canvas.drawLine(68f, 50.5f, 77f, 47.5f, paint)
+        } else if (isListening) {
+            line(2.0f, withAlpha(ink, .85f))
+            rect.set(44f, 45.5f, 53f, 50.5f)
+            canvas.drawArc(rect, 200f, 140f, false, paint)
+            rect.set(67f, 45.5f, 76f, 50.5f)
+            canvas.drawArc(rect, 200f, 140f, false, paint)
+        }
+
+        // Expressive eyes with glossy catchlights.
+        val blink = signal == "green" && phase in .85f..0.91f
+        if (blink) {
+            line(2.3f, ink)
+            canvas.drawLine(45.5f, 55.5f, 52.5f, 55.5f, paint)
+            canvas.drawLine(67.5f, 55.5f, 74.5f, 55.5f, paint)
+        } else {
+            val eyeH = if (isListening) 9.5f else 8f
+            val eyeW = if (isListening) 6.4f else 5.8f
+            val gx = if (isListening) 1.3f else 0f
+            fill(ink)
+            rect.set(49f + gx - eyeW / 2, 55.2f - eyeH / 2, 49f + gx + eyeW / 2, 55.2f + eyeH / 2)
+            canvas.drawOval(rect, paint)
+            rect.set(71f + gx - eyeW / 2, 55.2f - eyeH / 2, 71f + gx + eyeW / 2, 55.2f + eyeH / 2)
+            canvas.drawOval(rect, paint)
+            fill(Color.WHITE)
+            canvas.drawCircle(47.8f + gx, 53f, 1.6f, paint)
+            canvas.drawCircle(69.8f + gx, 53f, 1.6f, paint)
+            canvas.drawCircle(50.3f + gx, 57.1f, .75f, paint)
+            canvas.drawCircle(72.3f + gx, 57.1f, .75f, paint)
+        }
+
+        // Mouth.
+        line(2.3f, ink)
+        when {
+            isListening -> {
+                rect.set(57.4f, 62.8f, 62.6f, 67.4f)
+                canvas.drawOval(rect, paint)
+            }
+            isAlert -> {
+                rect.set(55.5f, 64.5f, 64.5f, 69.5f)
+                canvas.drawArc(rect, 205f, 130f, false, paint)
+            }
+            else -> {
+                rect.set(54.5f, 57.5f, 65.5f, 69f)
+                canvas.drawArc(rect, 18f, 144f, false, paint)
+            }
+        }
+
+        // Belly medallion: animated equalizer when listening, '!' on alert, check when safe.
+        fill(paper)
+        canvas.drawCircle(60f, 84.5f, 9.2f, paint)
+        line(1.9f, withAlpha(ink, .7f))
+        canvas.drawCircle(60f, 84.5f, 9.2f, paint)
+        when {
+            isListening -> {
+                line(2.3f, saffron)
+                for (i in -1..1) {
+                    val bar = 3.2f + 3.6f * ((sin(rad * 1.5f + i * 1.4f) + 1f) * .5f)
+                    val x = 60f + i * 4f
+                    canvas.drawLine(x, 84.5f - bar / 2f, x, 84.5f + bar / 2f, paint)
+                }
+            }
+            isAlert -> {
+                line(2.6f, bodyEdge)
+                canvas.drawLine(60f, 79.8f, 60f, 85.2f, paint)
+                fill(bodyEdge)
+                canvas.drawCircle(60f, 88.6f, 1.5f, paint)
+            }
+            else -> {
+                line(2.4f, 0xff1f8a6b.toInt())
+                canvas.drawLine(55.5f, 84.5f, 58.8f, 87.8f, paint)
+                canvas.drawLine(58.8f, 87.8f, 64.8f, 81.2f, paint)
+            }
+        }
+
+        // Marigold crest jewel.
+        val gemScale = if (isListening) 1.15f + abs(swing) * .15f else 1f
+        fill(gold)
+        canvas.drawCircle(60f, 19.5f, 5.5f * gemScale, paint)
+        line(2f, ink)
+        canvas.drawCircle(60f, 19.5f, 5.5f * gemScale, paint)
+        fill(withAlpha(Color.WHITE, .85f))
+        canvas.drawCircle(58.2f, 17.8f, 1.5f, paint)
+
         canvas.restore()
     }
 

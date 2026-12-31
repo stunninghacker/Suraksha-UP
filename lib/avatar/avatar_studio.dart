@@ -52,12 +52,37 @@ class _AvatarStudioState extends State<AvatarStudio> {
       icon: Icons.animation_rounded,
       children: [
         Container(
+          padding: const EdgeInsets.symmetric(vertical: 16),
           decoration: BoxDecoration(
               color: scheme.primaryContainer,
-              borderRadius: BorderRadius.circular(28)),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: scheme.outlineVariant)),
           alignment: Alignment.center,
-          child: SurakshaAvatar(mood: _preview, motion: _draft, size: 176),
+          child: SurakshaAvatar(mood: _preview, motion: _draft, size: 188),
         ),
+        const SizedBox(height: 14),
+        Text(l.text('Preview mood', 'अवतार का भाव देखें', 'Mood preview dekhein'),
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                )),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          for (final mood in AvatarMood.values)
+            ChoiceChip(
+              selected: _preview == mood,
+              label: Text(switch (mood) {
+                AvatarMood.calm => l.text('Normal', 'सामान्य', 'Normal'),
+                AvatarMood.listening =>
+                  l.text('Listening', 'सुन रही हूँ', 'Sun rahi hoon'),
+                AvatarMood.speaking =>
+                  l.text('Speaking', 'बोल रही है', 'Bol rahi hai'),
+                AvatarMood.greeting =>
+                  l.text('Greeting', 'अभिवादन', 'Greeting'),
+                AvatarMood.caution => l.text('Alert', 'चेतावनी', 'Alert'),
+              }),
+              onSelected: (_) => setState(() => _preview = mood),
+            ),
+        ]),
         const SizedBox(height: 14),
         Text(l.text('Motion style', 'चाल का प्रकार', 'Motion style'),
             style: Theme.of(context).textTheme.titleLarge),

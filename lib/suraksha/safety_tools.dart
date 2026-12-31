@@ -106,25 +106,46 @@ class SafetyTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Card(
-        color: colors.surfaceContainerLow,
+        color: urgent ? colors.errorContainer.withValues(alpha: .32) : colors.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(
+            color: urgent
+                ? colors.error.withValues(alpha: .35)
+                : colors.outlineVariant,
+          ),
+        ),
         child: ListTile(
           minTileHeight: 72,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          leading: CircleAvatar(
-            backgroundColor:
-                urgent ? colors.errorContainer : colors.secondaryContainer,
-            foregroundColor:
-                urgent ? colors.onErrorContainer : colors.onSecondaryContainer,
-            child: Icon(icon),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          leading: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: urgent ? colors.errorContainer : colors.secondaryContainer,
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(
+              icon,
+              size: 22,
+              color: urgent
+                  ? colors.onErrorContainer
+                  : colors.onSecondaryContainer,
+            ),
           ),
           title: Text(title,
               style: theme.textTheme.titleMedium
                   ?.copyWith(fontWeight: FontWeight.w700)),
           subtitle: subtitle == null ? null : Text(subtitle!),
-          trailing: const Icon(Icons.chevron_right_rounded),
+          trailing: Icon(
+            Icons.chevron_right_rounded,
+            color: colors.onSurfaceVariant,
+          ),
           onTap: onTap,
         ),
       ),

@@ -90,8 +90,13 @@ void main() {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final actions = <String>[];
+    final listeningStates = <bool>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       actions.add(call.method);
+      if (call.method == 'setListening') {
+        listeningStates.add(call.arguments['listening'] == true);
+        return null;
+      }
       return switch (call.method) {
         'speakGuide' => true,
         'listenOnce' => 'Money was taken from my UPI account.',
@@ -101,7 +106,9 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await tester.pumpWidget(_app(const VoiceGuideScreen()));
     await tester.pumpAndSettle();
-    expect(actions.take(3), ['speakGuide', 'listenOnce', 'speakGuide']);
+    expect(actions.where((a) => a != 'setListening').take(3),
+        ['speakGuide', 'listenOnce', 'speakGuide']);
+    expect(listeningStates, containsAllInOrder([true, false]));
     expect(find.text('Call 1930'), findsOneWidget);
     expect(actions, isNot(contains('dial1930')));
   });

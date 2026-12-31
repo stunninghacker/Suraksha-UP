@@ -60,6 +60,9 @@ class ShieldOverlayService {
 
   Future<void> stopGuideSpeech() => _channel.invokeMethod('stopGuideSpeech');
 
+  Future<void> setListening(bool listening) =>
+      _channel.invokeMethod('setListening', {'listening': listening});
+
   Future<bool> takeAvatarRequest() async =>
       await _channel.invokeMethod<bool>('takeAvatarRequest') ?? false;
 
