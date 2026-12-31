@@ -6,9 +6,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../analysis/qr_intel.dart';
+import '../analysis/scan_pipeline.dart';
 import '../models/verdict.dart';
 import '../ocr/ocr_service.dart';
-import '../rules/scam_engine.dart';
 import '../settings/app_settings.dart';
 import '../share/share_handler.dart';
 import '../suraksha/safety_tools.dart';
@@ -26,7 +26,13 @@ class _SafetyScanScreenState extends State<SafetyScanScreen> {
   final _input = TextEditingController();
   final _share = ShareHandler();
   final _picker = ImagePicker();
-  ({ShieldLevel level, List<String> reasons, bool payment})? _result;
+  ({
+    ShieldLevel level,
+    List<String> reasons,
+    bool payment,
+    String explanation,
+    bool llmUsed,
+  })? _result;
   bool _reading = false;
 
   @override
@@ -52,28 +58,44 @@ class _SafetyScanScreenState extends State<SafetyScanScreen> {
     super.dispose();
   }
 
-  void _check(String text, {bool qr = false}) {
+  Future<void> _check(String text, {bool qr = false}) async {
     final clean = text.trim();
     if (clean.isEmpty) return;
-    final report = qr || clean.toLowerCase().startsWith('upi://pay')
-        ? analyzeQr(clean)
-        : null;
-    final result = const ScamEngine().analyze(clean);
-    final payment = report?.kind == QrKind.upiPayment;
-    final level = payment ||
-            report?.urlReport?.risk == 'high' ||
-            result.verdict == Verdict.dangerous
-        ? ShieldLevel.red
-        : report?.urlReport?.risk == 'medium' ||
-                result.verdict == Verdict.suspicious
-            ? ShieldLevel.yellow
-            : ShieldLevel.green;
-    _input.clear();
-    setState(() => _result = (
-          level: level,
-          reasons: result.signals.map((s) => s.id).toSet().toList(),
-          payment: payment,
-        ));
+    setState(() => _reading = true);
+    try {
+      final report = qr || clean.toLowerCase().startsWith('upi://pay')
+          ? analyzeQr(clean)
+          : null;
+      final payment = report?.kind == QrKind.upiPayment;
+      final floor = payment || report?.urlReport?.risk == 'high'
+          ? Verdict.dangerous
+          : report?.urlReport?.risk == 'medium'
+              ? Verdict.suspicious
+              : null;
+      final result = await ScanPipeline.instance.analyze(
+        clean,
+        source: qr ? 'qr' : 'text',
+        verdictFloor: floor,
+      );
+      if (!mounted) return;
+      final level = switch (result.verdict) {
+        Verdict.dangerous => ShieldLevel.red,
+        Verdict.suspicious => ShieldLevel.yellow,
+        Verdict.safe => ShieldLevel.green,
+      };
+      _input.clear();
+      setState(() => _result = (
+            level: level,
+            reasons: result.signals.map((s) => s.id).toSet().toList(),
+            payment: payment,
+            explanation: result.explanation,
+            llmUsed: result.llmUsed,
+          ));
+    } catch (_) {
+      if (mounted) showSafetyError(context);
+    } finally {
+      if (mounted) setState(() => _reading = false);
+    }
   }
 
   Future<void> _image(ImageSource source) async {
@@ -92,7 +114,7 @@ class _SafetyScanScreenState extends State<SafetyScanScreen> {
           'Padhne layak text nahi mila. Message share karein ya likhein.',
         ))));
       } else {
-        _check(read.text);
+        await _check(read.text);
       }
     } catch (_) {
       if (mounted) showSafetyError(context);
@@ -126,7 +148,7 @@ class _SafetyScanScreenState extends State<SafetyScanScreen> {
         ),
         const SizedBox(height: 10),
         FilledButton(
-            onPressed: _reading ? null : () => _check(_input.text),
+            onPressed: _reading ? null : () => unawaited(_check(_input.text)),
             style:
                 FilledButton.styleFrom(minimumSize: const Size.fromHeight(60)),
             child: Text(
@@ -139,6 +161,28 @@ class _SafetyScanScreenState extends State<SafetyScanScreen> {
                 'यह QR आपसे भुगतान माँगता है। भुगतान QR से रिफंड नहीं मिलता।',
                 'Yeh QR aapse payment maangta hai. Payment QR se refund nahi milta.')),
           LiveRiskCard(level: result.level, reasons: result.reasons),
+          if (result.explanation.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              result.explanation,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              result.llmUsed
+                  ? l.text(
+                      'Explained by on-device Gemma model (offline)',
+                      'फ़ोन के Gemma मॉडल द्वारा समझाया गया (ऑफ़लाइन)',
+                      'Phone ke Gemma model dwara samjhaya gaya (offline)',
+                    )
+                  : l.text(
+                      'Explained by offline rule engine',
+                      'ऑफ़लाइन नियम इंजन द्वारा समझाया गया',
+                      'Offline rule engine dwara samjhaya gaya',
+                    ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
         ],
         const SizedBox(height: 16),
         SafetyTile(
@@ -148,7 +192,7 @@ class _SafetyScanScreenState extends State<SafetyScanScreen> {
           onTap: () async {
             final code = await Navigator.push<String>(
                 context, MaterialPageRoute(builder: (_) => const _QrCamera()));
-            if (code != null && mounted) _check(code, qr: true);
+            if (code != null && mounted) unawaited(_check(code, qr: true));
           },
         ),
         if (_reading) const LinearProgressIndicator(),

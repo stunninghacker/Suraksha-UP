@@ -108,12 +108,20 @@ const _demandIds = {
   'REMOTE_ACCESS',
   'DIGITAL_ARREST',
 };
-const _corroboratorIds = {'URGENCY_THREAT', 'IMPERSONATION', 'LINK_RISK'};
+const _corroboratorIds = {
+  'URGENCY_THREAT',
+  'IMPERSONATION',
+  'LINK_RISK',
+  'REWARD_LURE',
+  'JOB_LURE',
+};
 const _neverDowngradeIds = {'DIGITAL_ARREST', 'REMOTE_ACCESS'};
 
 final _otpArrival = RegExp(
   r'\b(otp|one[- ]time (password|code)|verification code)\b[^.]{0,40}\b\d{4,8}\b'
-  r'|\b\d{4,8}\b[^.]{0,40}\b(otp|verification code)\b',
+  r'|\b\d{4,8}\b[^.]{0,40}\b(otp|verification code)\b'
+  r'|(?:ओटीपी|ऑटीपी|वन\s*टाइम\s*पासवर्ड)[^.।]{0,40}[\d०-९]{4,8}'
+  r'|[\d०-९]{4,8}[^.।]{0,40}(?:ओटीपी|ऑटीपी|वन\s*टाइम\s*पासवर्ड)',
   caseSensitive: false,
 );
 final _apkTrap = RegExp(r'\.apk\b', caseSensitive: false);

@@ -154,6 +154,13 @@ final _advisoryNeg = RegExp(
     r"is\s+(?:likely|probably)\s+a\s+scam|would\s+be\s+a\s+scam)\b",
     caseSensitive: false);
 
+/// Devanagari safety advice markers (no `\b`, since Dart RegExp `\b` is
+/// ASCII-only and fails around Devanagari code points). Require whitespace
+/// or punctuation before `न`/`मत` so words ending in `न` (like `पिन बताओ`)
+/// are never misread as negation.
+final _advisoryNegHi = RegExp(
+    r'(?:^|[\s,।.!?;:])(?:मत|कभी\s+मत|कभी\s+न|न)\s+(?:बता|शेयर|साझा|दे|दें|भेज|डाल)');
+
 /// Advice that comes AFTER the keyword — "Your OTP is 7890, do not share
 /// it". The pre-clause guard cannot see this, so the same clause is also
 /// checked forward.
@@ -165,15 +172,17 @@ final _advisoryNegAfter = RegExp(
 /// True when offset [at] sits in a clause that argues AGAINST the action.
 bool _isAdvisoryBefore(String scan, int at) {
   final winStart = (at - 48).clamp(0, scan.length);
-  final clause = scan.substring(winStart, at).split(RegExp(r'[.!?\n]')).last;
-  return _advisoryNeg.hasMatch(clause.toLowerCase());
+  final clause = scan.substring(winStart, at).split(RegExp(r'[.!?।\n]')).last;
+  return _advisoryNeg.hasMatch(clause.toLowerCase()) ||
+      _advisoryNegHi.hasMatch(clause);
 }
 
 /// True when the clause STARTING at offset [at] argues against the action.
 bool _isAdvisoryAfter(String scan, int at) {
   final winEnd = (at + 72).clamp(at, scan.length);
-  final clause = scan.substring(at, winEnd).split(RegExp(r'[.!?\n]')).first;
-  return _advisoryNegAfter.hasMatch(clause);
+  final clause = scan.substring(at, winEnd).split(RegExp(r'[.!?।\n]')).first;
+  return _advisoryNegAfter.hasMatch(clause) ||
+      _advisoryNegHi.hasMatch(clause);
 }
 
 // ---------------------------------------------------------------------------
@@ -221,6 +230,11 @@ final _secretRes = <RegExp>[
   RegExp(r'\b(?:verification|login|whatsapp|2fa|auth(?:entication)?|security)'
       r'\s+code\b',
       caseSensitive: false),
+  // Devanagari secret requests (no `\b` around non-ASCII words).
+  RegExp(r'ओटीपी|ऑटीपी|वन\s*टाइम\s*पासवर्ड'),
+  RegExp(r'(?:यूपीआई|एटीएम|गुप्त)\s*पिन'),
+  RegExp(r'सीवीवी|पासवर्ड|बैंक\s*विवरण|कार्ड\s*(?:नंबर|विवरण)'),
+  RegExp(r'(?:कोड|पिन|ओटीपी|पासवर्ड)\s*(?:बताएं|बताएँ|बताओ|भेजें|भेजो|साझा\s*करें|शेयर\s*करें)'),
 ];
 
 /// Strips negated share/enter phrases so [detectSecretRequest] can tell a
@@ -233,14 +247,20 @@ final _negatedShareRe = RegExp(
 final _positiveAskRe = RegExp(
     r'\b(share|enter|send|provide|reply\s+with|type\s+in|give|submit)\b',
     caseSensitive: false);
+final _positiveAskHiRe = RegExp(
+    r'बताएं|बताएँ|बताओ|भेजें|भेजो|साझा\s*करें|शेयर\s*करें|दर्ज\s*करें');
 
 /// Whole-message advisory: fires only when the text carries a negated
 /// share/enter phrase AND no ask verb survives stripping it. The
 /// clause-local guards cannot see "Your OTP for transaction is 8899. Do
 /// not share this OTP with anyone" — the keyword clause has no negation.
 bool _isPureAdvisory(String scan) {
-  if (!_negatedShareRe.hasMatch(scan)) return false;
-  return !_positiveAskRe.hasMatch(scan.replaceAll(_negatedShareRe, ' '));
+  final hasNeg = _negatedShareRe.hasMatch(scan) || _advisoryNegHi.hasMatch(scan);
+  if (!hasNeg) return false;
+  final stripped =
+      scan.replaceAll(_negatedShareRe, ' ').replaceAll(_advisoryNegHi, ' ');
+  return !_positiveAskRe.hasMatch(stripped) &&
+      !_positiveAskHiRe.hasMatch(stripped);
 }
 
 List<SignalMatch> detectSecretRequest(String text) {
@@ -312,6 +332,13 @@ final _urgencyRes = <RegExp>[
   RegExp(r'\bcloned\b', caseSensitive: false),
   RegExp(r'\bunder\s+investigation\b', caseSensitive: false),
   RegExp(r'\bbalance\s+is\s+low\b', caseSensitive: false),
+  // Devanagari urgency / threat cues common in Uttar Pradesh scams.
+  RegExp(r'खाता.{0,12}(?:बंद|ब्लॉक|निलंबित|फ्रीज)'),
+  RegExp(r'सिम.{0,10}(?:बंद|ब्लॉक)'),
+  RegExp(r'बिजली.{0,18}(?:काट|कट|बंद)'),
+  RegExp(r'(?:केवाईसी|kyc).{0,18}(?:बंद|समाप्त|अधूर|ब्लॉक|निलंबित)',
+      caseSensitive: false),
+  RegExp(r'तुरंत|अंतिम\s*(?:चेतावनी|सूचना)|कानूनी\s*कार्रवाई|जेल\s*जाना'),
 ];
 
 List<SignalMatch> detectUrgency(String text) {
@@ -382,6 +409,9 @@ final _rewardRes = <RegExp>[
   RegExp(r'\bhigh\s+returns?\b', caseSensitive: false),
   RegExp(r'\brisk[-\s]free\s+(?:profits?|returns?)\b', caseSensitive: false),
   RegExp(r'\bdoubled\b', caseSensitive: false),
+  // Devanagari reward / lottery lures.
+  RegExp(r'लॉटरी|बधाई\s*हो|कैशबैक|जीत\s*(?:गए|गये)|जीता\s*है|इनाम.{0,18}(?:पाएं|पाएँ|जीत|क्लेम)'),
+  RegExp(r'पैसे\s*(?:दोगुन|डबल)|गारंटीड\s*(?:मुनाफा|रिटर्न)'),
 ];
 
 List<SignalMatch> detectReward(String text) {
@@ -454,6 +484,12 @@ final _paymentRes = <RegExp>[
   RegExp(r'\bpay\b.{0,20}\bto\s+be\s+'
       r'(?:removed|cleared|released|deleted|lifted|unblocked)\b',
       caseSensitive: false),
+  // Devanagari payment / QR / challan demands.
+  RegExp(r'पैसे?\s*(?:भेज|ट्रांसफर|जमा)'),
+  RegExp(r'(?:क्यूआर|qr).{0,12}(?:स्कैन|पे)', caseSensitive: false),
+  RegExp(r'शुल्क\s*(?:जमा|भर|दे)|रजिस्ट्रेशन\s*शुल्क|प्रोसेसिंग\s*फीस'),
+  RegExp(r'चालान.{0,20}(?:भर|जमा|भुगतान)'),
+  RegExp(r'तुरंत\s*भुगतान\s*करें'),
 ];
 
 /// "Your UPI payment failed, scan again to retry" is an instruction to
@@ -536,7 +572,8 @@ List<SignalMatch> detectPaymentPull(String text) {
 // ---------------------------------------------------------------------------
 
 final _callCueRe = RegExp(
-    r'\bcall\b|contact|helpline|customer\s*care|toll[\s-]?free|call\s+now|reach\s+us',
+    r'\bcall\b|contact|helpline|customer\s*care|toll[\s-]?free|call\s+now|reach\s+us'
+    r'|कॉल\s*कर|संपर्क\s*कर|हेल्पलाइन|कस्टमर\s*केयर',
     caseSensitive: false);
 
 final _phoneRe = RegExp(
@@ -573,7 +610,8 @@ List<SignalMatch> detectCallback(String text) {
 final _impersonationRe = RegExp(
   r'\bsbi\b|\bhdfc\b|\bicici\b|\baxis\b|\bkotak\b|\bpnb\b|\brbi\b|'
   r'income\s*tax|india\s*post|courier|delivery|\bdhl\b|\bfedex\b|\bekart\b|'
-  r'\bdelhivery\b|\bbluedart\b|customs|\bpolice\b|\bcbi\b|\bkbc\b',
+  r'\bdelhivery\b|\bbluedart\b|customs|\bpolice\b|\bcbi\b|\bkbc\b|'
+  r'पुलिस|सीबीआई|एसबीआई|आरबीआई|आयकर|कस्टम्स|बिजली\s*विभाग|डाक\s*विभाग|बैंक\s*अधिकारी',
   caseSensitive: false,
 );
 
@@ -626,6 +664,9 @@ final _remoteRes = <RegExp>[
   RegExp(r'share\s+(?:your\s+)?display', caseSensitive: false),
   RegExp(r'(install|download).{0,20}\bapk\b|\bapk\b.{0,20}(install|download)',
       caseSensitive: false),
+  // Devanagari remote-access / APK traps.
+  RegExp(r'एनीडेस्क|टीमव्यूअर|स्क्रीन\s*शेयर'),
+  RegExp(r'(?:एपीके|apk).{0,20}(?:डाउनलोड|इंस्टॉल)', caseSensitive: false),
 ];
 
 List<SignalMatch> detectRemoteAccess(String text) {
@@ -670,6 +711,8 @@ final _jobRes = <RegExp>[
   _jobRoleRe,
   // "job" as recruitment — never "job card" (a government document).
   RegExp(r'\bjobs?\b(?!\s+card\b)', caseSensitive: false),
+  // Devanagari task / part-time job lures.
+  RegExp(r'पार्ट[\s-]?टाइम|घर\s*बैठे.{0,18}(?:कमा|पैसे)|रोज़?.{0,14}कमा'),
 ];
 
 /// Weak role words ("freelance", "typing", "surveys") only count when the
@@ -744,17 +787,22 @@ final _arrestRes = <RegExp>[
   RegExp(r'\bcybercrime\b', caseSensitive: false),
   RegExp(r'police\s+(?:have\s+|has\s+)?(?:issued|registered|filed|arrested)',
       caseSensitive: false),
+  // Devanagari digital-arrest extortion cues.
+  RegExp(r'डिजिटल\s*अरेस्ट|गिरफ्तारी\s*वारंट|मनी\s*लॉन्ड्रिंग|केस\s*दर्ज'),
+  RegExp(r'वीडियो\s*कॉल.{0,40}(?:पुलिस|सीबीआई|अधिकारी|कोर्ट|कस्टम्स)'),
+  RegExp(r'(?:पुलिस|सीबीआई|अधिकारी|कोर्ट|कस्टम्स).{0,40}वीडियो\s*कॉल'),
 ];
 
 /// Aadhaar is an ID document, not a threat. DIGITAL_ARREST may only use it
 /// when the SAME message also carries law-enforcement / fraud language —
 /// "Aadhaar seeding updated" (genuine) must stay clean, "Aadhaar linked to
 /// a crime" (extortion) must fire.
-final _aadhaarRe = RegExp(r'\baadhaar\b', caseSensitive: false);
+final _aadhaarRe = RegExp(r'\baadhaar\b|आधार', caseSensitive: false);
 
 final _arrestContext = RegExp(
     r'crime|crimina|fraud|arrest|police|cbi|investigat|warrant|notice|'
-    r'customs|court|laundering|watch\s*list|illegal|narcotic|offence|offense',
+    r'customs|court|laundering|watch\s*list|illegal|narcotic|offence|offense|'
+    r'गिरफ्तार|वारंट|पुलिस|सीबीआई|जांच|मनी\s*लॉन्ड्रिंग|अपराध|केस\s*दर्ज|अवैध',
     caseSensitive: false);
 
 List<SignalMatch> detectDigitalArrest(String text) {

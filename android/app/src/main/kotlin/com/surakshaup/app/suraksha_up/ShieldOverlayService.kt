@@ -74,10 +74,10 @@ class ShieldOverlayService : Service() {
                 }
                 if (level != "green") {
                     showFallbackNotification()
+                    vibrate()
                 }
                 if (speak && level != "green") {
                     HindiVoice.speak("$headline. $action", ShieldLanguage.voiceLocale(this))
-                    vibrate()
                 }
             }
             ACTION_SHOW -> if (bubble == null && Settings.canDrawOverlays(this)) showBubble()
