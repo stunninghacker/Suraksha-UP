@@ -169,9 +169,14 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await tester.pumpWidget(_app(const AvatarStudio()));
-    await tester.tap(find.text('Nod'));
+    final nod = find.text('Nod');
+    await tester.ensureVisible(nod);
+    await tester.pumpAndSettle();
+    await tester.tap(nod);
     final save = find.text('Save avatar motion');
-    await tester.scrollUntilVisible(save, 120);
+    await tester.scrollUntilVisible(save, 180);
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(settings.avatarMotion.move, AvatarMove.nod);
