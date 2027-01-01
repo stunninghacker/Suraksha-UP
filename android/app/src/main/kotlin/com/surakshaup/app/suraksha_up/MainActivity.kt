@@ -113,6 +113,7 @@ class MainActivity : FlutterActivity() {
     override fun onPause() {
         foreground = false
         if (recognizer != null) finishListening()
+        ShieldOverlayService.setListening(this, false)
         HindiVoice.stopGuide()
         super.onPause()
     }
@@ -183,6 +184,13 @@ class MainActivity : FlutterActivity() {
                             ShieldLanguage.voiceLocale(this@MainActivity)) { result.success(it) }
                     }
                     "stopGuideSpeech" -> { HindiVoice.stopGuide(); result.success(null) }
+                    "setListening" -> {
+                        ShieldOverlayService.setListening(
+                            this@MainActivity,
+                            call.argument<Boolean>("listening") ?: false,
+                        )
+                        result.success(null)
+                    }
                     "takeAvatarRequest" -> {
                         val requested = intent?.getBooleanExtra(VOICE_GUIDE, false) == true
                         if (requested) intent?.removeExtra(VOICE_GUIDE)

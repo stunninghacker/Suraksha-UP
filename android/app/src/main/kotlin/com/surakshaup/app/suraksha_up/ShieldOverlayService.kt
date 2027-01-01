@@ -49,6 +49,7 @@ class ShieldOverlayService : Service() {
     private var dismissedView: ShieldMascot? = null
     private var lastHoverGreeting = -20000L
     private var level: String = "green"
+    private var listening: Boolean = false
     private var headline: String = ""
     private var action: String = ""
 
@@ -74,13 +75,17 @@ class ShieldOverlayService : Service() {
                 }
                 if (level != "green") {
                     showFallbackNotification()
+                    vibrate()
                 }
                 if (speak && level != "green") {
                     HindiVoice.speak("$headline. $action", ShieldLanguage.voiceLocale(this))
-                    vibrate()
                 }
             }
             ACTION_SHOW -> if (bubble == null && Settings.canDrawOverlays(this)) showBubble()
+            ACTION_LISTENING -> {
+                listening = intent.getBooleanExtra(EXTRA_LISTENING, false)
+                paintBubble()
+            }
         }
         return START_STICKY
     }
@@ -114,7 +119,7 @@ class ShieldOverlayService : Service() {
         }
         bubble = tv
         paintBubble()
-        val params = overlayParams(width = dp(64), height = dp(64)).apply {
+        val params = overlayParams(width = dp(72), height = dp(72)).apply {
             gravity = Gravity.TOP or Gravity.END
             x = dp(8); y = dp(160)
         }
@@ -124,14 +129,16 @@ class ShieldOverlayService : Service() {
 
     private fun paintBubble() {
         val tv = bubble ?: return
-        tv.signal = level
-        tv.contentDescription = when (level) {
+        val displayState = if (listening && level != "red") "listening" else level
+        tv.signal = displayState
+        tv.contentDescription = when (displayState) {
+            "listening" -> copy("Shield: listening", "ढाल: सुन रही हूँ", "Shield: sun rahi hoon")
             "red" -> copy("Shield: possible scam", "ढाल: धोखे की आशंका", "Shield: dhokhe ki aashanka")
             "yellow" -> copy("Shield: caution", "ढाल: सावधान", "Shield: saavdhan")
             else -> copy("Talk to Suraksha", "सुरक्षा से बात करें", "Suraksha se baat karein")
         }
-        if (level != "green" && ValueAnimator.areAnimatorsEnabled()) {
-            tv.animate().scaleX(1.1f).scaleY(1.1f).setDuration(140).withEndAction {
+        if (displayState != "green" && ValueAnimator.areAnimatorsEnabled()) {
+            tv.animate().scaleX(1.08f).scaleY(1.08f).setDuration(140).withEndAction {
                 tv.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
             }.start()
         }
@@ -365,6 +372,8 @@ class ShieldOverlayService : Service() {
     companion object {
         const val ACTION_ALERT = "suraksha.ALERT"
         private const val ACTION_SHOW = "suraksha.SHOW"
+        private const val ACTION_LISTENING = "suraksha.LISTENING"
+        private const val EXTRA_LISTENING = "listening"
         @Volatile var visible = false
             private set
         const val EXTRA_LEVEL = "level"
@@ -415,6 +424,14 @@ class ShieldOverlayService : Service() {
                     HindiVoice.speak("$headline. $action", ShieldLanguage.voiceLocale(context))
                 }
             }
+        }
+
+        fun setListening(context: Context, isListening: Boolean) {
+            if (!visible) return
+            val i = Intent(context, ShieldOverlayService::class.java)
+                .setAction(ACTION_LISTENING)
+                .putExtra(EXTRA_LISTENING, isListening)
+            runCatching { context.startService(i) }
         }
 
         fun stop(context: Context) {

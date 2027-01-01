@@ -101,28 +101,35 @@ class _ShellState extends State<Shell> {
             ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        animationDuration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 220),
-        selectedIndex: _selected,
-        onDestinationSelected: (index) {
-          FocusManager.instance.primaryFocus?.unfocus();
-          setState(() => _selected = index);
-        },
-        destinations: [
-          NavigationDestination(
-              icon: const Icon(Icons.shield_outlined),
-              selectedIcon: const Icon(Icons.shield_rounded),
-              label: l.text('Shield', 'ढाल', 'Shield')),
-          NavigationDestination(
-              icon: const Icon(Icons.qr_code_scanner_rounded),
-              label: l.text('Scan', 'जाँच', 'Jaanch')),
-          NavigationDestination(
-              icon: const Icon(Icons.settings_outlined),
-              selectedIcon: const Icon(Icons.settings_rounded),
-              label: l.text('Settings', 'सेटिंग', 'Settings')),
-        ],
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+          ),
+        ),
+        child: NavigationBar(
+          animationDuration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          selectedIndex: _selected,
+          onDestinationSelected: (index) {
+            FocusManager.instance.primaryFocus?.unfocus();
+            setState(() => _selected = index);
+          },
+          destinations: [
+            NavigationDestination(
+                icon: const Icon(Icons.shield_outlined),
+                selectedIcon: const Icon(Icons.shield_rounded),
+                label: l.text('Shield', 'ढाल', 'Shield')),
+            NavigationDestination(
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                label: l.text('Scan', 'जाँच', 'Jaanch')),
+            NavigationDestination(
+                icon: const Icon(Icons.settings_outlined),
+                selectedIcon: const Icon(Icons.settings_rounded),
+                label: l.text('Settings', 'सेटिंग', 'Settings')),
+          ],
+        ),
       ),
     );
   }

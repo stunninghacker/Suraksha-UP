@@ -24,9 +24,9 @@ import android.telephony.TelephonyManager
 class SurakshaNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val sbn = sbn ?: return
-        if (sbn.packageName == packageName) return // our own notifications
-        val extras = sbn.notification.extras
+        val status = sbn ?: return
+        if (status.packageName == packageName) return // our own notifications
+        val extras = status.notification?.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)
             ?.toString() ?: ""
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)
@@ -41,12 +41,12 @@ class SurakshaNotificationListener : NotificationListenerService() {
         if (NotificationBridge.sink != null) {
             NotificationBridge.post(
                 mapOf(
-                    "packageName" to sbn.packageName,
+                    "packageName" to status.packageName,
                     "sender" to title,
                     "title" to title,
                     "body" to body,
                     "duringCall" to duringCall,
-                    "atMillis" to sbn.postTime,
+                    "atMillis" to status.postTime,
                 ))
         } else {
             nativeFallback(title, body, duringCall)
@@ -66,14 +66,28 @@ class SurakshaNotificationListener : NotificationListenerService() {
     /** Clearest-trap keywords only. Mirrors the Dart red rules loosely. */
     private fun nativeFallback(title: String, body: String, duringCall: Boolean) {
         val t = "$title $body".lowercase()
-        val arrest = "digital arrest" in t || "डिजिटल अरेस्ट" in t
-        val remote = "anydesk" in t || "teamviewer" in t || "screen share" in t
-        val otpDemand = "otp" in t &&
-            ("share" in t || "batao" in t || "बताओ" in t || "send" in t)
+        val arrest = "digital arrest" in t || "डिजिटल अरेस्ट" in t ||
+            "गिरफ्तार" in t || "वारंट" in t || "arrest warrant" in t ||
+            "मनी लॉन्ड्रिंग" in t
+        val remote = "anydesk" in t || "एनीडेस्क" in t ||
+            "teamviewer" in t || "टीमव्यूअर" in t ||
+            "screen share" in t || "स्क्रीन शेयर" in t
+        val hasAdvisory = "never share" in t || "do not share" in t ||
+            "don't share" in t ||
+            Regex("""(^|[\s,।.!?;:])(मत|न)\s+(बता|दें|दे|साझा|शेयर)""").containsMatchIn(t) ||
+            "साझा न कर" in t || "शेयर न कर" in t
+        val otpKeyword = "otp" in t || "ओटीपी" in t
+        val otpAsk = "share" in t || "batao" in t || "बताओ" in t ||
+            "बताएं" in t || "बताएँ" in t || "send" in t || "भेज" in t
+        val otpDemand = !hasAdvisory && otpKeyword && otpAsk
+        val threatOrPayment = "खाता बंद" in t || "खाता ब्लॉक" in t ||
+            "पैसे भेज" in t || "पैसे ट्रांसफर" in t ||
+            ("बिजली" in t && ("काट" in t || "बंद" in t)) ||
+            ("चालान" in t && ("भर" in t || "जमा" in t || "भुगतान" in t))
         val apk = ".apk" in t
         val level = when {
-            arrest || remote || (duringCall && (otpDemand || apk)) -> "red"
-            otpDemand || apk -> "yellow"
+            arrest || remote || (duringCall && (otpDemand || apk || threatOrPayment)) -> "red"
+            otpDemand || apk || threatOrPayment -> "yellow"
             else -> return
         }
         ShieldOverlayService.alert(

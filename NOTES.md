@@ -116,4 +116,3 @@ touch targets, shield motif. No gradients/glassmorphism/chat bubbles.
 - App name Suraksha UP, package suraksha_up, applicationId
   com.surakshaup.app.suraksha_up, README with honest attribution:
   built on Samarth's own ScamShield engine. Original repo untouched.
-  Nothing pushed to GitHub; awaiting Samarth's approval.

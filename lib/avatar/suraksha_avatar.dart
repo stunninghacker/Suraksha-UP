@@ -4,7 +4,11 @@ import 'package:flutter/material.dart';
 
 import 'avatar_motion.dart';
 
-/// An original local vector puppet. Only the paint layer repaints on each frame.
+/// Original handcrafted shield companion ("Suraksha Saathi").
+/// Features a warm jade shield body, cream stitched face plate, rosy cheeks,
+/// expressive glossy eyes, marigold crest jewel, and distinct animations for
+/// calm idle, attentive listening (sound-wave rings + perked posture + cupped
+/// ear hand), speaking, greeting, and caution states.
 class SurakshaAvatar extends StatefulWidget {
   const SurakshaAvatar({
     super.key,
@@ -36,8 +40,18 @@ class _SurakshaAvatarState extends State<SurakshaAvatar>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.mood != widget.mood ||
         oldWidget.motion.period != widget.motion.period ||
-        oldWidget.motion.travel != widget.motion.travel) _sync();
+        oldWidget.motion.travel != widget.motion.travel) {
+      _sync();
+    }
   }
+
+  Duration get _period => switch (widget.mood) {
+        AvatarMood.speaking => const Duration(milliseconds: 440),
+        AvatarMood.listening => const Duration(milliseconds: 1150),
+        AvatarMood.greeting => const Duration(milliseconds: 950),
+        AvatarMood.caution => const Duration(milliseconds: 1200),
+        AvatarMood.calm => widget.motion.period,
+      };
 
   void _sync() {
     final reduced = MediaQuery.disableAnimationsOf(context);
@@ -46,10 +60,7 @@ class _SurakshaAvatarState extends State<SurakshaAvatar>
       _clock.stop();
       _clock.value = 0;
     } else {
-      _clock.repeat(
-          period: widget.mood == AvatarMood.speaking
-              ? const Duration(milliseconds: 420)
-              : widget.motion.period);
+      _clock.repeat(period: _period);
     }
   }
 
@@ -63,8 +74,12 @@ class _SurakshaAvatarState extends State<SurakshaAvatar>
   Widget build(BuildContext context) => RepaintBoundary(
         child: CustomPaint(
           size: Size.square(widget.size),
-          painter: _PuppetPainter(_clock, widget.mood, widget.motion,
-              reduced: MediaQuery.disableAnimationsOf(context)),
+          painter: _PuppetPainter(
+            _clock,
+            widget.mood,
+            widget.motion,
+            reduced: MediaQuery.disableAnimationsOf(context),
+          ),
         ),
       );
 }
@@ -78,130 +93,368 @@ class _PuppetPainter extends CustomPainter {
   final AvatarMotion motion;
   final bool reduced;
 
-  static const _ink = Color(0xff123d35);
-  static const _jade = Color(0xff26987a);
-  static const _mint = Color(0xffa8e4c6);
-  static const _paper = Color(0xfffff6d9);
-  static const _gold = Color(0xffffbf62);
+  static const _ink = Color(0xff12382d);
+  static const _jade = Color(0xff1f8a6b);
+  static const _jadeShade = Color(0xff156850);
+  static const _amber = Color(0xffc97d1d);
+  static const _amberShade = Color(0xff9e5e10);
+  static const _mint = Color(0xffdff4e8);
+  static const _warmFace = Color(0xfffff2d6);
+  static const _paper = Color(0xfffff8e7);
+  static const _saffron = Color(0xffe8832a);
+  static const _gold = Color(0xffffc45c);
+  static const _cheek = Color(0xfff49a7e);
 
   static final _body = Path()
-    ..moveTo(60, 22)
-    ..cubicTo(72, 28, 83, 28, 94, 32)
-    ..cubicTo(97, 69, 81, 90, 60, 100)
-    ..cubicTo(37, 89, 23, 67, 26, 32)
-    ..cubicTo(37, 28, 48, 28, 60, 22)
+    ..moveTo(60, 23)
+    ..cubicTo(74, 29, 86, 29, 96, 34)
+    ..cubicTo(99, 71, 83, 93, 60, 103)
+    ..cubicTo(37, 93, 21, 71, 24, 34)
+    ..cubicTo(34, 29, 46, 29, 60, 23)
+    ..close();
+
+  static final _innerRim = Path()
+    ..moveTo(60, 27.5)
+    ..cubicTo(72, 32.5, 82, 32.8, 91, 37)
+    ..cubicTo(93.5, 69, 79.5, 88.5, 60, 97.5)
+    ..cubicTo(40.5, 88.5, 26.5, 69, 29, 37)
+    ..cubicTo(38, 32.8, 48, 32.5, 60, 27.5)
     ..close();
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final phase = clock.value * math.pi * 2;
+    final t = clock.value;
+    final phase = t * math.pi * 2;
     final awake = !reduced;
     final swing = awake ? math.sin(phase) : 0.0;
-    final story = mood == AvatarMood.caution ? .25 : motion.travel;
-    final dy = switch (motion.move) {
-      AvatarMove.float => swing * story * 5,
-      AvatarMove.nod => swing * story * 2,
-      AvatarMove.bounce => -swing.abs() * story * 9,
+    final bob = awake ? math.sin(phase * 2) : 0.0;
+    final story = mood == AvatarMood.caution
+        ? .28
+        : mood == AvatarMood.listening
+            ? .55
+            : motion.travel;
+
+    final dy = switch (mood) {
+      AvatarMood.listening => -3.0 + swing * 2.2,
+      AvatarMood.greeting => -swing.abs() * 5.0,
+      AvatarMood.speaking => -swing.abs() * 3.0,
+      AvatarMood.caution => bob * 1.4,
+      AvatarMood.calm => switch (motion.move) {
+          AvatarMove.float => swing * story * 4.5,
+          AvatarMove.nod => swing * story * 2.0,
+          AvatarMove.bounce => -swing.abs() * story * 8.0,
+        },
     };
-    final tilt = mood == AvatarMood.greeting
-        ? swing * .065
-        : motion.move == AvatarMove.nod
-            ? swing * story * .13
-            : swing * story * .04;
-    final ink = Paint()..isAntiAlias = true;
-    void fill(Color color) => ink
+
+    final tilt = switch (mood) {
+      AvatarMood.listening => -.11 + swing * .03,
+      AvatarMood.greeting => swing * .085,
+      AvatarMood.speaking => swing * .035,
+      AvatarMood.caution => swing * .025,
+      AvatarMood.calm => motion.move == AvatarMove.nod
+          ? swing * story * .12
+          : swing * story * .04,
+    };
+
+    final isCaution = mood == AvatarMood.caution;
+    final isListening = mood == AvatarMood.listening;
+    final bodyFill = isCaution ? _amber : _jade;
+    final bodyEdge = isCaution ? _amberShade : _jadeShade;
+    final faceFill = isCaution ? _warmFace : _mint;
+
+    final paint = Paint()..isAntiAlias = true;
+    void fill(Color color) => paint
       ..style = PaintingStyle.fill
       ..color = color;
-    void line(double width, Color color) => ink
+    void stroke(double width, Color color) => paint
       ..style = PaintingStyle.stroke
       ..strokeWidth = width
       ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
       ..color = color;
 
     canvas.save();
     canvas.scale(size.width / 120, size.height / 120);
-    fill(_ink.withValues(alpha: .16));
-    canvas.drawOval(
-        Rect.fromCenter(
-            center: const Offset(60, 106), width: 55 - dy, height: 8),
-        ink);
-    canvas.translate(60, 61 + dy);
-    canvas.rotate(tilt);
-    canvas.translate(-60, -61);
 
-    // Rounded stitched silhouette, with gloves on either side.
-    line(5.5, _ink);
-    canvas.drawLine(const Offset(31, 63), Offset(18, 70 - swing * 2), ink);
-    canvas.drawLine(const Offset(89, 63),
-        Offset(102, mood == AvatarMood.greeting ? 53 + swing * 6 : 69), ink);
-    fill(_paper);
-    canvas.drawCircle(Offset(17, 71 - swing * 2), 5.5, ink);
-    canvas.drawCircle(
-        Offset(103, mood == AvatarMood.greeting ? 51 + swing * 6 : 70),
-        5.5,
-        ink);
-    fill(_jade);
-    canvas.drawPath(_body, ink);
-    line(4, _ink);
-    canvas.drawPath(_body, ink);
-    fill(_mint);
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            const Rect.fromLTWH(36, 40, 48, 34), const Radius.circular(16)),
-        ink);
-
-    final blink = awake &&
-        clock.value > .86 &&
-        clock.value < .91 &&
-        mood == AvatarMood.calm;
-    if (mood == AvatarMood.caution) {
-      line(2.5, _ink);
-      canvas.drawLine(const Offset(44, 48), const Offset(52, 50), ink);
-      canvas.drawLine(const Offset(68, 50), const Offset(76, 48), ink);
+    // Listening mode: concentric saffron/jade sound-wave arcs behind mascot.
+    if (isListening) {
+      for (var i = 0; i < 2; i++) {
+        final wave = awake ? (t + i * .5) % 1.0 : i * .45 + .25;
+        final radius = 44 + wave * 18;
+        final alpha = ((1 - wave) * .55).clamp(0.0, 0.55);
+        stroke(2.6, (i == 0 ? _saffron : _jade).withValues(alpha: alpha));
+        canvas.drawCircle(const Offset(60, 61), radius, paint);
+      }
+      // Subtle directional sound arcs beside the cupped ear.
+      for (var j = 0; j < 2; j++) {
+        final pulse = awake ? (t * 2 + j * .45) % 1.0 : .4;
+        final a = ((1 - pulse) * .85).clamp(0.0, 0.85);
+        stroke(2.4, _saffron.withValues(alpha: a));
+        final r = 10.0 + j * 6.5 + pulse * 3;
+        canvas.drawArc(
+          Rect.fromCircle(center: const Offset(99, 54), radius: r),
+          -.78,
+          1.56,
+          false,
+          paint,
+        );
+      }
     }
-    if (blink) {
-      line(2, _ink);
-      canvas.drawLine(const Offset(46, 55), const Offset(52, 55), ink);
-      canvas.drawLine(const Offset(68, 55), const Offset(74, 55), ink);
+
+    // Soft grounded shadow that breathes with dy.
+    fill(_ink.withValues(alpha: .15));
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: const Offset(60, 108),
+        width: (50 - dy * 1.1).clamp(36.0, 58.0),
+        height: 8.5,
+      ),
+      paint,
+    );
+
+    canvas.translate(60, 62 + dy);
+    canvas.rotate(tilt);
+    canvas.translate(-60, -62);
+
+    // Cute tiny rounded shoulder leaves / ear tufts behind the crest.
+    fill(bodyEdge);
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(30, 32), width: 12, height: 15),
+      paint,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(90, 32), width: 12, height: 15),
+      paint,
+    );
+    stroke(2.6, _ink);
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(30, 32), width: 12, height: 15),
+      paint,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(90, 32), width: 12, height: 15),
+      paint,
+    );
+
+    // Stubby mitten hands (left & right).
+    final leftHandY = isCaution ? 52 + bob * 1.5 : 70 - swing * 2.5;
+    final leftHandX = isCaution ? 15.0 : 18.0;
+    final rightHandPos = switch (mood) {
+      AvatarMood.greeting => Offset(104, 48 + swing * 7),
+      AvatarMood.listening => Offset(102, 56 + swing * 1.5), // cupped near ear
+      AvatarMood.caution => Offset(105, 52 - bob * 1.5),
+      _ => Offset(102, 70 + swing * 2.2),
+    };
+    stroke(5.8, _ink);
+    canvas.drawLine(const Offset(30, 64), Offset(leftHandX, leftHandY), paint);
+    canvas.drawLine(const Offset(90, 64), rightHandPos, paint);
+    fill(_paper);
+    canvas.drawCircle(Offset(leftHandX, leftHandY), 6.2, paint);
+    canvas.drawCircle(rightHandPos, 6.2, paint);
+    stroke(2.0, _ink);
+    canvas.drawCircle(Offset(leftHandX, leftHandY), 6.2, paint);
+    canvas.drawCircle(rightHandPos, 6.2, paint);
+
+    // Shield body with handcrafted subtle shading band.
+    fill(bodyFill);
+    canvas.drawPath(_body, paint);
+    canvas.save();
+    canvas.clipPath(_body);
+    fill(bodyEdge.withValues(alpha: .35));
+    canvas.drawRect(const Rect.fromLTWH(20, 74, 82, 34), paint);
+    // Warm subtle saffron collar ribbon under the crest.
+    fill(_saffron.withValues(alpha: .92));
+    canvas.drawRect(const Rect.fromLTWH(22, 23, 76, 10), paint);
+    canvas.restore();
+
+    // Inner stitched highlight rim.
+    stroke(1.8, _paper.withValues(alpha: .55));
+    canvas.drawPath(_innerRim, paint);
+    stroke(3.6, _ink);
+    canvas.drawPath(_body, paint);
+
+    // Cute cream face window with soft rounded outline.
+    fill(faceFill);
+    final faceRect = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(36, 40, 48, 35),
+      const Radius.circular(18),
+    );
+    canvas.drawRRect(faceRect, paint);
+    stroke(2.0, _ink.withValues(alpha: .16));
+    canvas.drawRRect(faceRect, paint);
+
+    // Warm rosy cheek blushes.
+    fill(_cheek.withValues(alpha: isCaution ? .26 : .52));
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(43.5, 62.5), width: 8.5, height: 5),
+      paint,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(76.5, 62.5), width: 8.5, height: 5),
+      paint,
+    );
+
+    // Eyebrows for expression.
+    if (isCaution) {
+      stroke(2.4, _ink);
+      canvas.drawLine(const Offset(43, 47.5), const Offset(52, 50.5), paint);
+      canvas.drawLine(const Offset(68, 50.5), const Offset(77, 47.5), paint);
+    } else if (isListening) {
+      stroke(2.0, _ink.withValues(alpha: .85));
+      canvas.drawArc(
+        const Rect.fromLTWH(44, 45.5, 9, 5),
+        math.pi * 1.1,
+        math.pi * .8,
+        false,
+        paint,
+      );
+      canvas.drawArc(
+        const Rect.fromLTWH(67, 45.5, 9, 5),
+        math.pi * 1.1,
+        math.pi * .8,
+        false,
+        paint,
+      );
+    }
+
+    // Expressive eyes with glossy catchlights.
+    final blink =
+        awake && mood == AvatarMood.calm && t > .86 && t < .915;
+    final happySquint = mood == AvatarMood.greeting && awake && swing > .55;
+    if (blink || happySquint) {
+      stroke(2.4, _ink);
+      if (happySquint) {
+        canvas.drawArc(
+          const Rect.fromLTWH(45, 52.5, 8, 6.5),
+          math.pi * 1.05,
+          math.pi * .9,
+          false,
+          paint,
+        );
+        canvas.drawArc(
+          const Rect.fromLTWH(67, 52.5, 8, 6.5),
+          math.pi * 1.05,
+          math.pi * .9,
+          false,
+          paint,
+        );
+      } else {
+        canvas.drawLine(const Offset(45, 55.5), const Offset(52.5, 55.5), paint);
+        canvas.drawLine(const Offset(67.5, 55.5), const Offset(75, 55.5), paint);
+      }
     } else {
+      final eyeH = isListening ? 9.5 : 8.0;
+      final eyeW = isListening ? 6.4 : 5.8;
+      final gazeX = isListening ? 1.3 : 0.0;
       fill(_ink);
       canvas.drawOval(
-          Rect.fromCenter(
-              center: const Offset(49, 55),
-              width: 5,
-              height: mood == AvatarMood.listening ? 9 : 7),
-          ink);
+        Rect.fromCenter(
+          center: Offset(49 + gazeX, 55.2),
+          width: eyeW,
+          height: eyeH,
+        ),
+        paint,
+      );
       canvas.drawOval(
-          Rect.fromCenter(
-              center: const Offset(71, 55),
-              width: 5,
-              height: mood == AvatarMood.listening ? 9 : 7),
-          ink);
+        Rect.fromCenter(
+          center: Offset(71 + gazeX, 55.2),
+          width: eyeW,
+          height: eyeH,
+        ),
+        paint,
+      );
+      // Glossy specular catchlights (big + tiny dot).
+      fill(Colors.white);
+      canvas.drawCircle(Offset(47.8 + gazeX, 53.0), 1.65, paint);
+      canvas.drawCircle(Offset(69.8 + gazeX, 53.0), 1.65, paint);
+      canvas.drawCircle(Offset(50.3 + gazeX, 57.1), .75, paint);
+      canvas.drawCircle(Offset(72.3 + gazeX, 57.1), .75, paint);
     }
+
+    // Mouths per mood.
     if (mood == AvatarMood.speaking) {
       fill(_ink);
+      final h = 4.2 + 5.8 * swing.abs();
       canvas.drawOval(
-          Rect.fromCenter(
-              center: const Offset(60, 64),
-              width: 9,
-              height: 4 + 6 * swing.abs()),
-          ink);
-    } else if (mood == AvatarMood.caution || mood == AvatarMood.listening) {
-      line(2, _ink);
-      canvas.drawLine(const Offset(56, 65), const Offset(64, 65), ink);
-    } else {
-      line(2, _ink);
+        Rect.fromCenter(center: const Offset(60, 64.8), width: 9.5, height: h),
+        paint,
+      );
+      fill(_cheek);
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(60, 64.8 + h * .22),
+          width: 5.5,
+          height: (h * .38).clamp(1.2, 3.5),
+        ),
+        paint,
+      );
+    } else if (isListening) {
+      // Curious small 'o' mouth + animated 3-bar mini equalizer below.
+      stroke(2.0, _ink);
+      canvas.drawOval(
+        Rect.fromCenter(center: const Offset(60, 65.2), width: 5.2, height: 4.5),
+        paint,
+      );
+    } else if (isCaution) {
+      stroke(2.2, _ink);
       canvas.drawArc(
-          const Rect.fromLTWH(55, 56, 10, 13), .34, 2.46, false, ink);
+        const Rect.fromLTWH(55.5, 64.5, 9, 5),
+        math.pi * 1.15,
+        math.pi * .7,
+        false,
+        paint,
+      );
+    } else {
+      stroke(2.3, _ink);
+      canvas.drawArc(
+        const Rect.fromLTWH(54.5, 57.5, 11, 11.5),
+        .28,
+        2.58,
+        false,
+        paint,
+      );
     }
+
+    // Belly medallion: checkmark (safe/greeting/speaking), equalizer (listening),
+    // or crisp '!' (caution).
     fill(_paper);
-    canvas.drawCircle(const Offset(60, 82), 8, ink);
-    line(2.2, _ink);
-    canvas.drawLine(const Offset(56, 82), const Offset(59, 85), ink);
-    canvas.drawLine(const Offset(59, 85), const Offset(64, 79), ink);
+    canvas.drawCircle(const Offset(60, 84.5), 9.2, paint);
+    stroke(1.9, _ink.withValues(alpha: .7));
+    canvas.drawCircle(const Offset(60, 84.5), 9.2, paint);
+    if (isListening) {
+      stroke(2.3, _saffron);
+      for (var i = -1; i <= 1; i++) {
+        final bar = awake
+            ? 3.2 + 3.6 * ((math.sin(phase * 1.5 + i * 1.4) + 1) * .5)
+            : (i == 0 ? 6.0 : 3.5);
+        final x = 60.0 + i * 4.0;
+        canvas.drawLine(
+          Offset(x, 84.5 - bar / 2),
+          Offset(x, 84.5 + bar / 2),
+          paint,
+        );
+      }
+    } else if (isCaution) {
+      stroke(2.6, _amberShade);
+      canvas.drawLine(const Offset(60, 79.8), const Offset(60, 85.2), paint);
+      fill(_amberShade);
+      canvas.drawCircle(const Offset(60, 88.6), 1.5, paint);
+    } else {
+      stroke(2.4, _jade);
+      canvas.drawLine(const Offset(55.5, 84.5), const Offset(58.8, 87.8), paint);
+      canvas.drawLine(const Offset(58.8, 87.8), const Offset(64.8, 81.2), paint);
+    }
+
+    // Marigold crest jewel / crown bindi on top.
+    final gemScale = isListening ? 1.15 + swing.abs() * .15 : 1.0;
     fill(_gold);
-    canvas.drawCircle(const Offset(60, 20), 4.5, ink);
+    canvas.drawCircle(const Offset(60, 19.5), 5.6 * gemScale, paint);
+    stroke(2.0, _ink);
+    canvas.drawCircle(const Offset(60, 19.5), 5.6 * gemScale, paint);
+    fill(Colors.white.withValues(alpha: .85));
+    canvas.drawCircle(const Offset(58.2, 17.8), 1.5, paint);
+
     canvas.restore();
   }
 

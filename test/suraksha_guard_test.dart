@@ -144,4 +144,72 @@ void main() {
       expect(card.hindiHeadline, 'आप सुरक्षित हैं');
     });
   });
+
+  group('Devanagari Hindi detection', () {
+    final guard = NotificationGuard(trusted: TrustedSenders());
+
+    test('pure Hindi OTP demand + account block threat is red', () {
+      final r = guard.evaluate(notif(
+        'आपका खाता आज बंद हो जाएगा। तुरंत अपना ओटीपी बताएं।',
+      ));
+      expect(r.level, ShieldLevel.red);
+      expect(r.signalIds, containsAll(['SECRET_REQUEST', 'URGENCY_THREAT']));
+    });
+
+    test('pure Hindi digital arrest + Aadhaar extortion is red', () {
+      final r = guard.evaluate(notif(
+        'पुलिस अधिकारी बोल रहा हूँ। आपका आधार मनी लॉन्ड्रिंग में है। डिजिटल अरेस्ट वारंट जारी है।',
+      ));
+      expect(r.level, ShieldLevel.red);
+      expect(r.signalIds, containsAll(['DIGITAL_ARREST', 'IMPERSONATION']));
+    });
+
+    test('Hindi OTP advisory is yellow at most, never red', () {
+      final r = guard.evaluate(notif(
+        'आपका ओटीपी 482913 है। किसी को न बताएं।',
+        sender: 'VM-HDFCBK',
+      ));
+      expect(r.level, ShieldLevel.yellow);
+      expect(r.signalIds, isNot(contains('SECRET_REQUEST')));
+    });
+
+    test('genuine Hindi Aadhaar update stays green', () {
+      final r = guard.evaluate(notif(
+        'आपका आधार अपडेट सफलतापूर्वक हो गया है।',
+      ));
+      expect(r.level, ShieldLevel.green);
+    });
+
+    test('Hindi electricity disconnection + payment threat is red', () {
+      final r = guard.evaluate(notif(
+        'बिजली विभाग सूचना: आज रात बिजली काट दी जाएगी। तुरंत भुगतान करें।',
+      ));
+      expect(r.level, ShieldLevel.red);
+      expect(r.signalIds, containsAll(['URGENCY_THREAT', 'PAYMENT_PULL']));
+    });
+
+    test('Hindi remote-access trap is red', () {
+      final r = guard.evaluate(notif(
+        'तुरंत एनीडेस्क डाउनलोड करें और स्क्रीन शेयर करें।',
+      ));
+      expect(r.level, ShieldLevel.red);
+      expect(r.signalIds, contains('REMOTE_ACCESS'));
+    });
+
+    test('Hindi lottery + fee demand is red', () {
+      final r = guard.evaluate(notif(
+        'बधाई हो! आप लॉटरी जीत गए हैं। इनाम पाने के लिए शुल्क जमा करें।',
+      ));
+      expect(r.level, ShieldLevel.red);
+      expect(r.signalIds, containsAll(['REWARD_LURE', 'PAYMENT_PULL']));
+    });
+
+    test('Hindi PIN demand ending in न is not treated as negation', () {
+      final r = guard.evaluate(notif(
+        'तुरंत अपना पिन बताओ नहीं तो खाता बंद हो जाएगा।',
+      ));
+      expect(r.level, ShieldLevel.red);
+      expect(r.signalIds, containsAll(['SECRET_REQUEST', 'URGENCY_THREAT']));
+    });
+  });
 }

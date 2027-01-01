@@ -3,237 +3,77 @@
 > Voice-first, on-device anti-fraud guardian for Uttar Pradesh.
 > Nobody should need to read to be protected.
 
-Uttar Pradesh records the highest cyber-fraud complaints in India
-(~1.85 lakh complaints and Rs 734 crore lost in Jan-Jun 2026). Banks
-freeze only about 29% of the money, largely because victims report
-after the golden hour. The reporting portal was built for people who
-can fill forms; fraud happens to people who cannot. Suraksha UP is
-the missing layer between the citizen and the system.
+Uttar Pradesh records the highest cyber-fraud complaints in India. Banks recover only a small fraction of stolen money when victims report after the golden hour. The reporting portal was built for people who can fill forms; fraud targets people who cannot. **Suraksha UP** is the offline, multilingual safety layer between the citizen and the system.
 
-## What it does
+## What ships in the current 3-tab app
 
-- **Floating shield** over other apps: green / yellow / red, Hindi
-  word + icon + vibration, tap for a Hindi warning panel with
-  one-tap 1930 dialling and family alert. Notification + Hindi voice
-  fallback when overlays are blocked.
-- **Notification guard**: messages scored on-device by the rule
-  engine; red only on combined signals (a lone OTP is yellow at
-  most), trusted-sender marking, trap-during-call escalation.
-- **Explainable Fraud Risk Card**: every warning lists its reasons
-  in Hindi, generated only from signals that actually fired, with
-  one clear action. Voice reads the same words the card shows.
-- Message/QR/URL scanning, attack-chain timeline, family mode and
-  privacy centre inherited from the base engine (below).
+### 1. Shield (`lib/suraksha/suraksha_screen.dart`)
+- **Floating shield overlay** (`ShieldOverlayService.kt` + `ShieldMascot.kt`): green / yellow / red shield drawn over other apps, Hindi/English/Hinglish text + icon + haptic vibration, drag-to-Remove, tap to open the voice guide. Falls back to high-priority notification + offline TTS if overlays are blocked.
+- **Notification guard** (`SurakshaNotificationListener.kt` + `lib/suraksha/notification_guard.dart`): scores incoming notifications on-device in memory with combined-signal escalation (a lone OTP is yellow at most; trusted senders downgrade one level except digital arrest / remote access; green = silence). Includes a native keyword fallback (English + Hindi) if the Flutter UI is closed.
+- **Voice Guide & Avatar Studio** (`lib/avatar/`): offline TTS + Android 12+ on-device speech recognizer with typed fallback and localized guidance paths (never listens to caller audio).
+- **Check this call**: scores user-described or speakerphone transcripts in Hindi, Hinglish, or English (no background call recording).
+- **Urgent help / SOS**: one-tap `1930` dialling (`ACTION_DIAL`), SOS checklist, family safety contact & code word (`ACTION_SENDTO`).
+- **Complaint helper**: suggests a portal category, redacts obvious OTP/PIN/CVV/password values, marks clipboard copies as sensitive (`IS_SENSITIVE`), and opens the official cybercrime portal in the browser only on user tap.
+- **Scam rehearsal & Official contacts**: 4 interactive practice scenarios and offline verified-number directory.
 
-## Privacy, by architecture
+### 2. Scan (`lib/ui/safety_scan_screen.dart`)
+- Paste, share-intent, camera QR scan, or screenshot OCR (Roman script via ML Kit).
+- Routed through **`ScanPipeline.instance.analyze()`**: deterministic rule engine (now with Devanagari Hindi + English patterns) → `AiRouter` explanation (on-device Gemma when a compatible `.task` model is bundled, deterministic fallback otherwise) → indicator-only local event log (digits masked, clearable from Settings).
+- URLs are parsed locally, never visited or resolved. UPI QRs are classified locally, never executed.
 
-No INTERNET permission. No account, no analytics, no cloud AI.
-Message bodies are scored in memory and never stored; OTP values
-are never persisted. Internet is used only for reporting, only
-after explicit user approval. See NOTES.md for permission and
-Play-policy risks.
-
-## Attribution / originality
-
-Suraksha UP is a new project by Samarth Pandey, built on top of his
-own earlier project **ScamShield** (same author): the deterministic
-rule engine, signal detectors, on-device Gemma explainer and scan
-pipeline come from ScamShield. The Suraksha UP layer — floating
-shield overlay, notification guard with combined-signal escalation,
-Hindi-first explainable risk card, and the Uttar Pradesh
-public-safety design language — is new work for this project.
-The original ScamShield repository is unchanged.
-
----
-
-## Inherited engine documentation
-
-# Suraksha UP — Your phone's real-time AI fraud firewall
-
-> Suraksha UP detects suspicious behavior across messages, URLs, QR codes and
-> simulated conversations, understands the attack chain, explains the evidence,
-> and recommends the safest next action — while keeping analysis local
-> whenever supported.
-
-## Problem
-
-India loses thousands of crores yearly to KYC/OTP phishing, lottery lures,
-courier fees, task-job fraud and "digital arrest" extortion. Victims are often
-non-technical family members who receive one scary message — and obey it.
-Cloud blocklists answer too late, explain nothing, and upload your SMS to do it.
-
-## Solution
-
-Detect → Understand → Explain → Intervene → Protect, on the phone itself:
-
-- A **deterministic rule engine owns every verdict** (10 signals, exact spans)
-- On-device **Gemma explains** in plain language — or a grounded built-in
-  fallback when the model file isn't bundled (verdicts identical either way)
-- **Evidence-first UI**: weighted contributions, calibrated confidence,
-  category, AI-context tags, and Verify/Block/Report actions
-
-## Why Suraksha UP
-
-Traditional tools: Message → Analyze → Warn.
-Suraksha UP: **Message / QR / URL / Voice → Understand context → Detect signals
-→ Build attack chain → Explain evidence → Warn → Recommend action.**
-Most scam tools analyze the message. Suraksha UP understands the attack.
-
-## Key Features
-
-- Message scan (paste / share / screenshot OCR) with inline highlights
-- ScamLens: camera QR (UPI vs link), URL intelligence (parse — don't visit),
-  photo → offline OCR
-- Scam Radar: simulated scam-call stream with live risk meter + signal popups
-- Attack-chain Timeline (KYC bait → link → harvest → OTP → fee)
-- Evidence-first results: +weights, heuristic score, confidence, Hindi line
-- Family Mode (STOP card + trusted contact), Privacy Center, Command Center,
-  Judge Mode, Demo Mode (6 scenarios + chain), dark mode, risk-scaled haptics
-- Indicator-only history (digit-masked previews, deletable)
+### 3. Settings (`lib/ui/settings_screen.dart`)
+- Language switcher (`Hindi`, `English`, `Hinglish`), dark mode, family safety, notification access deep-link, Avatar Studio, privacy disclosures, and one-tap local data wipe.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    CAM[Camera] --> OCR[ML Kit OCR / Barcode]
-    SIM([Simulated call script]) --> TXT[Transcript]
-    SHARE[Share intent / paste / gallery] --> TXT
-    URL[URL input] --> URLI[URL Intel: parse, never fetch]
-    QR[QR payload] --> QRI[QR Intel: classify, never execute]
-    OCR --> ENG
-    TXT --> ENG
-    subgraph ENG[Layer 1 · Rule engine]
-        SIG[10 signals + spans + weights]
-    end
-    ENG --> CTX[Layer 2 · Category + confidence + AI-context tags]
-    ENG --> CHAIN[Layer 3 · Attack chains + radar transcripts]
-    CTX --> RISK[Layer 4 · Risk: score + evidence + action]
-    RISK --> AI[AI providers: LocalGemma → RuleFallback]
-    AI --> UI[Result · Radar · Timeline]
-    UI --> EV[Event log: indicators only]
-    EV --> HIST[History · Command Center]
+    NOTIF[Android Notifications] --> NLS[SurakshaNotificationListener.kt]
+    NLS -->|Main-thread EventChannel| GUARD[NotificationGuard]
+    NLS -.->|UI dead fallback| NATIVE[Native Hindi/EN keywords]
+    NATIVE --> OVL[ShieldOverlayService + TTS + Vibrate]
+    GUARD --> OVL
+
+    INP[Paste / Share / QR / OCR] --> PIPE[ScanPipeline.analyze]
+    PIPE --> ENG[ScamEngine · 10 signals EN + Devanagari]
+    ENG --> AI[AiRouter · LocalGemma → RuleFallback]
+    AI --> UI[LiveRiskCard + Grounded Explanation]
+    PIPE --> LOG[EventLog · indicators only, masked]
 ```
 
-## AI/ML
+## Privacy, by architecture
 
-- `flutter_gemma 0.9.0` (MediaPipe LLM Inference), Gemma 3 1B IT, temp 0.2 /
-  topK 1, grounded prompt; sanitizer drops any claim about unfired signals
-- `AIProvider` routing: `LocalGemmaProvider` → `RuleFallbackProvider`;
-  Judge Mode reports AVAILABLE/UNAVAILABLE + ACTIVE/INACTIVE honestly
-- ML Kit on-device text recognition + barcode scanning; no training, no servers
-- Stayed on flutter_gemma 0.9.0 (1.8.x exists) for pre-competition stability
+- **No `INTERNET` permission** in release builds (`tools:node="remove"` in `AndroidManifest.xml`), enforced on every release build by `aapt2 dump permissions` in CI.
+- **No `allowBackup`**, no analytics, no crash reporting, no accounts, no cloud AI.
+- **On-device only**: notification bodies and call-check transcripts are scored in memory and never stored; complaint drafts redact obvious secrets and flag clipboard copies as sensitive.
+- **User always confirms external actions**: `1930` uses `ACTION_DIAL`, family alerts use `ACTION_SENDTO`, and portal reporting opens the external browser only when tapped.
 
-## Security
+## Detection Engine & Evaluation
 
-- Scanned URLs are parsed as strings — never visited, resolved, downloaded
-- QR payloads classified only, never executed; UPI QRs can only SEND (stated)
-- No secrets/keys in code or git; no INTERNET permission; no network imports
-- Clipboard sync is explicit user action; imports capped (256 KB / 100 events)
-  and schema-validated; camera/gallery via system pickers only
+- `lib/rules/signals.dart` — 10 deterministic detectors (`LINK_RISK`, `SECRET_REQUEST`, `URGENCY_THREAT`, `REWARD_LURE`, `PAYMENT_PULL`, `CALLBACK`, `REMOTE_ACCESS`, `JOB_LURE`, `DIGITAL_ARREST`, `IMPERSONATION`) covering English and Devanagari Hindi, with advisory-negation guards so safety messages (e.g., *"Do not share your OTP"* / *"ओटीपी किसी को न बताएं"*) do not trigger false alarms.
+- Rubric corpus (`test/eval_harness_test.dart`, 289 cases): 100% agreement with the documented rubric (`audit/eval_report.json`).
+- Held-out phrasing set (`test/heldout_eval_test.dart`, 55 templates): **98.2% family / 100% verdict accuracy**, 0 missed scams, 0 benign messages flagged dangerous (`audit/heldout_report.json`; unedited first pass kept in `audit/heldout_report_first_pass.json`).
+- Privacy audit (`test/privacy_audit_test.dart`, 26 tests): verifies manifest, `pubspec.yaml`, assets, clipboard caps, and redacted storage directly against repository files.
 
-## Privacy
+## Attribution / originality
 
-- Full messages and recordings are never stored — events keep indicators +
-  digit-masked previews; Radar uses labeled script simulations (no mic)
-- Privacy Center discloses processing table + cloud status (not configured)
-- Everything deletable; network access: none
+Suraksha UP is built by Samarth Pandey on top of his own earlier project **ScamShield**. The base rule engine, scan pipeline, URL/QR analyzers, and optional Gemma wrapper come from ScamShield; the Suraksha UP layer adds the floating shield overlay, notification guard with combined-signal escalation, Hindi/Hinglish/English safety experience, Devanagari rule coverage, voice guide avatar, complaint drafting helper, and UP public-safety design. Some legacy ScamShield screens remain in `lib/ui/` (e.g. `home_screen.dart`, `radar_screen.dart`, `timeline_screen.dart`, `command_screen.dart`, `judge_screen.dart`) but are not mounted in the current 3-tab shell.
 
-## Phone Integration (Phone Features)
-
-Share sheet (text + screenshots), camera QR, photo OCR, haptics scaled to
-risk, bottom-nav mobile layout, icon+text+color risk (never color alone),
-dark mode, offline-first (airplane-mode demo supported).
-
-## Attack Chain
-
-The hero differentiator. The KYC chain (bait → phishing link → credential
-harvest → OTP theft → payment fraud) is analyzed stage-by-stage by the real
-engine; every stage becomes a `ThreatEvent` sharing one `chainId`, so the
-Timeline, History and Command Center correlate the same genuine chain.
-Single bad messages among clean ones are explicitly NOT chains (tested).
-
-## Office Kit
-
-Command Center (in-app; open it on desktop builds) reads the local event log:
-live feed with risk filters, event detail sheets, this-device analytics, and
-**phone↔desktop sync via clipboard JSON** (Export → Import). No servers, no
-accounts, no raw content. LAN auto-sync deliberately deferred
-(reliability over flash) — manual JSON fallback is the shipped workflow.
-Rehearsed stage workflow: `demo/OFFICE_KIT_DEMO.md`.
-
-## Demo (3 min, airplane mode ON)
-
-Print the QR card first: `demo/QR_CARD.md` (deterministic UPI payload;
-projector QRs fail — paper doesn't). In-app Sample QR is the fallback.
-
-1. 0:00 Home — "privacy-first AI fraud firewall", 🔒 Offline
-2. 0:15 Demo → Fake KYC → staged **HIGH RISK**
-3. 0:35 Evidence: +weights, highlighted spans, AI context
-4. 0:55 Lens → URL tab → sample link → **PARSE — DON'T VISIT**
-5. 1:15 Lens → QR → sample payment QR → **PAYMENT REQUEST DETECTED**
-6. 1:35 Radar → Play → "share your screen" → **REMOTE-ACCESS DETECTED**, risk climbs
-7. 1:55 Timeline → 5-stage **MULTI-STAGE SCAM DETECTED**
-8. 2:15 Command Center → event arrived live → tap for evidence
-9. 2:35 Judge Mode → rules own verdict · NETWORK NONE · FETCHING DISABLED
-10. 2:50 Genuine alert → green restraint. *"Most tools analyze the message.
-    Suraksha UP understands the attack."*
-
-## Results (measured, not marketed)
-
-- `flutter analyze` clean · **151 tests green** (full suite, every run)
-- Rubric corpus (289 hand-labeled cases, `test/eval_harness_test.dart`):
-  100% family and verdict agreement — this measures **consistency with the
-  documented rubric**, not third-party benchmark performance
-- Held-out phrasing set (55 templates written from the rubric BEFORE the
-  engine ran, `test/heldout_eval_test.dart`):
-  - first pass: 85.5% family / 83.6% verdict — **5 scams called SAFE**
-  - after fixing the four detector gaps it exposed: **98.2% family /
-    100% verdict, 0 missed scams, 0 benign messages flagged dangerous**
-  - both files preserved: `audit/heldout_report_first_pass.json` (unedited)
-    and `audit/heldout_report.json` (current)
-- The one known miss is documented in the held-out file: a benign bare URL
-  is labeled suspicious (warn-but-never-block), because offline we cannot
-  prove a link is safe
-
-## Installation
+## Build & Test
 
 ```powershell
 flutter pub get
-flutter run            # phone / emulator
-flutter run -d chrome  # desktop preview (camera tabs need a phone)
+flutter analyze
+flutter test
+flutter build apk --release
 ```
 
-Optional on-device explanations: agree to the Gemma terms, download
-`gemma-3-1b-it.task` once, copy to `assets/models/`, rebuild. (Gitignored;
-never fetched at runtime.)
+Optional on-device Gemma explanations: agree to the Gemma terms, place `gemma-3-1b-it.task` in `assets/models/` (gitignored; never downloaded at runtime), and rebuild. Without it, the grounded deterministic fallback runs with identical verdicts.
 
-## Running Tests
+## Known Limitations
 
-```powershell
-flutter analyze   # must be clean
-flutter test      # 151 tests: signals, breakdown, URL/QR/stages,
-                  # category/confidence, providers, Hindi, import guards,
-                  # demo verdicts, span exactness, grounding,
-                  # 289-case rubric harness + 55-case held-out phrasing set,
-                  # privacy file assertions (manifest/pubspec/assets)
-dart tool/demo_run.dart   # headless pipeline replay
-flutter build apk --debug # build/app/outputs/flutter-apk/app-debug.apk
-```
-
-## Environment Variables
-
-None. No `.env`, keys, flavors, or remote config.
-
-## Limitations
-
-- Gemma text needs the user-bundled `.task` (large + license-gated); fallback
-  explains otherwise — verdicts identical
-- URL reputation / domain age / redirects: unavailable offline (labeled)
-- Voice is simulated transcripts, not live-call interception (OS restriction)
-- Sync is manual clipboard JSON, not automatic wireless
-- Camera/OCR quality depends on device ML Kit models; 3 risk tiers (no CRITICAL)
-
-## Future Work
-
-Permission-gated SMS auto-flag, full Hindi UI, LAN auto-sync (kept as fallback
-today), domain-lookalike visualizer.
+- **Devanagari OCR**: screenshot OCR currently uses ML Kit Latin script; paste/share works for Devanagari text.
+- **Live call audio**: Android blocks WhatsApp/carrier caller audio access; *Check this call* uses user description or optional tap-to-speak microphone input only.
+- **Payment-during-call guard**: decision logic (`lib/suraksha/payment_guard.dart`) is implemented as a preview; foreground-app detection via Usage Access is not yet wired natively.
+- **Device verification**: overlay behavior over banking/UPI apps, OEM background limits, offline TTS voice pack availability, and battery impact need physical-device testing. See `NOTES.md`.
+- **Environment variables**: none required.

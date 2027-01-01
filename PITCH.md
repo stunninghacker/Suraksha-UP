@@ -1,31 +1,19 @@
-# ScamShield — Pitch
+# Suraksha UP — Pitch
 
 ## Problem
-India loses ₹1,000s of crores yearly to KYC/OTP phishing, lottery lures, and
-fake courier/payment messages. Victims are often non-technical parents who get
-a scary "account BLOCKED in 24 hours" SMS with a lookalike link — and obey.
+Uttar Pradesh records the highest volume of cyber-fraud complaints in India. Victims are often non-technical citizens and elderly family members who receive a scary "account blocked" / "electricity cut" / "digital arrest" message or call and obey before anyone can stop them. Reporting portals were built for people who can fill forms; fraud targets people who cannot.
 
-## Why on-device matters
-- **Privacy:** SMS content is the most sensitive data on a phone. Cloud
-  scanning = uploading it. ScamShield never lets text leave the device
-  (airplane-mode demo proves it).
-- **Latency & cost:** verdict in milliseconds, no server bill, works in
-  low-connectivity India.
-- **Hackathon fit:** the theme is "AI, preferably on-device" — Gemma (bring
-  your own `.task` file) + ML Kit run fully offline, no API key, no quota.
+## Why on-device & voice-first matter
+- **Privacy by architecture:** Release builds strip `INTERNET` permission completely (`tools:node="remove"`, verified in CI via `aapt2`). Notifications and SMS content never leave the phone.
+- **Latency, cost, and reach:** Verdicts run in milliseconds with zero server cost and work in low-connectivity / airplane-mode conditions across rural and semi-urban UP.
+- **Accessible by design:** Hindi, Hinglish, and English with large touch targets, solid high-contrast states, floating shield overlay, vibration, and offline voice guidance.
 
-## Hybrid rule + LLM design (why it wins)
-- **Rules OWN the verdict** (deterministic, instant, testable). 10 India-tuned
-  signals with exact highlighted spans — every hit traces to a rule you can see.
-- **Gemma ONLY explains** (plain language a parent understands), grounded to
-  fired signals with a sanitizer + fallback. It can never invent threats or
-  flip the verdict — including the crucial restraint moment: a genuine bank
-  alert returns green SAFE.
-- Provenance UI: every highlighted word traces to a rule hit. Judges SEE why.
+## Hybrid deterministic + optional on-device LLM design
+- **Rules own the verdict:** 10 deterministic detectors (English + Devanagari Hindi) with exact spans, advisory-negation guards, and combined-signal escalation (a lone OTP is yellow at most).
+- **Gemma only explains (when bundled):** Optional local `gemma-3-1b-it.task` via `flutter_gemma`, constrained by a grounding sanitizer so it can never invent unfired signals or flip a verdict; deterministic fallback runs identically when absent.
+- **Citizen-in-control reporting:** Complaint drafting suggests a portal category, redacts obvious OTP/PIN/CVV/password values, marks clipboard copies sensitive, and opens `cybercrime.gov.in` only on explicit user action. One-tap `1930` dialling uses `ACTION_DIAL`.
 
 ## Competitive gap
-- **Truecaller / Google spam filter:** cloud blocklists — binary spam/not-spam,
-  no reasoning, privacy cost, miss zero-day lookalike domains.
-- **ChatGPT wrappers:** online, slow, hallucinate verdicts, leak SMS content.
-- **ScamShield:** offline, explainable, grounded, private. No competitor does
-  on-device verdict + on-device explanation + span-level provenance.
+- **Cloud spam filters (Truecaller, carrier lists):** Rely on cloud uploads and binary spam labels, miss zero-day messages, and offer little Hindi explainability.
+- **Online AI chatbots:** Slow, require connectivity, leak sensitive messages, and can hallucinate verdicts.
+- **Suraksha UP:** Offline, zero-`INTERNET` release APK, Hindi/Hinglish/English voice-first intervention, combined-signal escalation, and grounded explanations.

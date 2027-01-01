@@ -78,9 +78,20 @@ class _VoiceGuideScreenState extends State<VoiceGuideScreen>
     }
   }
 
+  Future<void> _setOverlayListening(bool listening) async {
+    try {
+      await _native.setListening(listening);
+    } on PlatformException {
+      // Overlay may not be active on this device.
+    } on MissingPluginException {
+      // Running outside Android (e.g., tests or desktop preview).
+    }
+  }
+
   Future<void> _listen() async {
     final turn = ++_turn;
     setState(() => _mood = AvatarMood.listening);
+    unawaited(_setOverlayListening(true));
     try {
       final words = await _native
           .listenOnce()
@@ -88,14 +99,17 @@ class _VoiceGuideScreenState extends State<VoiceGuideScreen>
         await _native.cancelListening();
         return null;
       });
+      unawaited(_setOverlayListening(false));
       if (_active(turn) && words != null && words.trim().isNotEmpty) {
         await _respond(words);
       } else if (_active(turn)) {
         setState(() => _mood = AvatarMood.calm);
       }
     } on PlatformException {
+      unawaited(_setOverlayListening(false));
       if (_active(turn)) _offerTyping();
     } on MissingPluginException {
+      unawaited(_setOverlayListening(false));
       if (_active(turn)) _offerTyping();
     }
   }
@@ -148,6 +162,7 @@ class _VoiceGuideScreenState extends State<VoiceGuideScreen>
 
   Future<void> _cancelNative() async {
     try {
+      await _native.setListening(false);
       await _native.stopGuideSpeech();
       await _native.cancelListening();
     } on PlatformException {
@@ -196,56 +211,94 @@ class _VoiceGuideScreenState extends State<VoiceGuideScreen>
                 padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
                 children: [
                   AnimatedContainer(
-                    duration: motion(context, 220),
-                    padding: const EdgeInsets.all(20),
+                    duration: motion(context, 260),
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
                     decoration: BoxDecoration(
-                      color: _mood == AvatarMood.caution
-                          ? scheme.errorContainer
-                          : scheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(32),
+                      color: switch (_mood) {
+                        AvatarMood.caution => scheme.errorContainer,
+                        AvatarMood.listening =>
+                          scheme.brightness == Brightness.dark
+                              ? const Color(0xff183529)
+                              : const Color(0xffeaf6ee),
+                        _ => scheme.surfaceContainerHigh,
+                      },
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(
+                        color: switch (_mood) {
+                          AvatarMood.caution => scheme.error.withValues(alpha: .35),
+                          AvatarMood.listening =>
+                            const Color(0xffe8832a).withValues(alpha: .65),
+                          _ => scheme.outlineVariant,
+                        },
+                        width: _mood == AvatarMood.listening ? 2 : 1,
+                      ),
                     ),
                     child: Column(children: [
                       SizedBox(
-                          height: 192,
-                          width: 220,
+                          height: 204,
+                          width: 224,
                           child: Stack(alignment: Alignment.center, children: [
-                            if (!MediaQuery.disableAnimationsOf(context))
-                              TweenAnimationBuilder<double>(
-                                tween: Tween(begin: 0, end: 1),
-                                duration: const Duration(milliseconds: 760),
-                                curve: Curves.easeOutCubic,
-                                builder: (_, fade, __) => Opacity(
-                                    opacity: (1 - fade) * .8,
-                                    child: Container(
-                                        width: 68 + fade * 132,
-                                        height: 68 + fade * 132,
-                                        decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                                color: scheme.primary,
-                                                width: 3)))),
-                              ),
                             SurakshaAvatar(
                                 mood: _mood,
                                 motion: settings.avatarMotion,
-                                size: 180),
+                                size: 196),
                           ])),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       Semantics(
                           liveRegion: true,
-                          child: Text(
-                            _mood == AvatarMood.listening
-                                ? l.text('Listening…', 'सुन रही हूँ…',
-                                    'Sun rahi hoon…')
-                                : _mood == AvatarMood.speaking
-                                    ? l.text(
-                                        'Suraksha is speaking',
-                                        'सुरक्षा बोल रही है',
-                                        'Suraksha bol rahi hai')
-                                    : l.text('Microphone off', 'माइक बंद है',
-                                        'Mic band hai'),
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.titleMedium,
+                          child: AnimatedContainer(
+                            duration: motion(context, 200),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: _mood == AvatarMood.listening
+                                  ? const Color(0xffe8832a)
+                                      .withValues(alpha: .16)
+                                  : _mood == AvatarMood.speaking
+                                      ? scheme.primary.withValues(alpha: .12)
+                                      : scheme.surface.withValues(alpha: .6),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: _mood == AvatarMood.listening
+                                    ? const Color(0xffe8832a)
+                                    : scheme.outlineVariant,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  switch (_mood) {
+                                    AvatarMood.listening =>
+                                      Icons.graphic_eq_rounded,
+                                    AvatarMood.speaking =>
+                                      Icons.volume_up_rounded,
+                                    _ => Icons.mic_off_outlined,
+                                  },
+                                  size: 18,
+                                  color: _mood == AvatarMood.listening
+                                      ? const Color(0xffb45309)
+                                      : scheme.onSurface,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  _mood == AvatarMood.listening
+                                      ? l.text('Listening…', 'सुन रही हूँ…',
+                                          'Sun rahi hoon…')
+                                      : _mood == AvatarMood.speaking
+                                          ? l.text(
+                                              'Suraksha is speaking',
+                                              'सुरक्षा बोल रही है',
+                                              'Suraksha bol rahi hai')
+                                          : l.text('Microphone off', 'माइक बंद है',
+                                              'Mic band hai'),
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
                           )),
                     ]),
                   ),
