@@ -20,6 +20,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   static const _channel = MethodChannel('suraksha/shield');
   final _shield = ShieldOverlayService();
+  final _screenshotTrigger = ValueNotifier<int>(0);
   int _selected = 0;
   bool _readingAvatarRequest = false;
   bool _guideOpen = false;
@@ -38,8 +39,10 @@ class _ShellState extends State<Shell> {
     if (!mounted || _readingAvatarRequest) return;
     _readingAvatarRequest = true;
     bool requested;
+    String? command;
     try {
       requested = await _shield.takeAvatarRequest();
+      command = await _shield.takeVoiceCommand();
     } on MissingPluginException {
       return;
     } on PlatformException {
@@ -47,15 +50,28 @@ class _ShellState extends State<Shell> {
     } finally {
       _readingAvatarRequest = false;
     }
-    if (requested && mounted) await _showVoiceGuide();
+    if ((requested || (command != null && command.trim().isNotEmpty)) &&
+        mounted) {
+      await _showVoiceGuide(initialCommand: command);
+    }
   }
 
-  Future<void> _showVoiceGuide() async {
+  Future<void> _showVoiceGuide({String? initialCommand}) async {
     if (!mounted || _guideOpen) return;
     _guideOpen = true;
     try {
-      await Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const VoiceGuideScreen()));
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => VoiceGuideScreen(
+          initialCommand: initialCommand,
+          onRequestScreenshotScan: () {
+            if (!mounted) return;
+            setState(() => _selected = 1);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _screenshotTrigger.value++;
+            });
+          },
+        ),
+      ));
     } finally {
       _guideOpen = false;
     }
@@ -64,14 +80,18 @@ class _ShellState extends State<Shell> {
   @override
   void dispose() {
     _channel.setMethodCallHandler(null);
+    _screenshotTrigger.dispose();
     super.dispose();
   }
 
   late final _tabs = [
     SurakshaScreen(onTalk: _showVoiceGuide),
-    SafetyScanScreen(onShare: () {
-      if (mounted) setState(() => _selected = 1);
-    }),
+    SafetyScanScreen(
+      screenshotTrigger: _screenshotTrigger,
+      onShare: () {
+        if (mounted) setState(() => _selected = 1);
+      },
+    ),
     const SettingsScreen(),
   ];
 

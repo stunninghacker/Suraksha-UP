@@ -15,8 +15,17 @@ class LanguageScreen extends StatefulWidget {
 
 class _LanguageScreenState extends State<LanguageScreen> {
   final _voice = ShieldOverlayService();
+  late final _name = TextEditingController(text: AppSettings.instance.botName);
   AppLanguage? _selected = AppSettings.instance.language;
   bool _saving = false;
+
+  static const _suggestedNames = ['Suraksha', 'Saathi', 'Raksha', 'Kavach'];
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
 
   Future<void> _choose(AppLanguage language) async {
     setState(() => _selected = language);
@@ -28,8 +37,14 @@ class _LanguageScreenState extends State<LanguageScreen> {
     if (selected == null || _saving) return;
     setState(() => _saving = true);
     try {
+      final botName =
+          _name.text.trim().isEmpty ? 'Suraksha' : _name.text.trim();
       await AppSettings.instance.setLanguage(selected);
+      await AppSettings.instance.setBotName(botName);
       await _voice.setLanguage(selected);
+      try {
+        await _voice.setBotName(botName);
+      } catch (_) {}
       if (mounted) widget.onDone?.call();
     } catch (_) {
       if (mounted) {
@@ -116,6 +131,46 @@ class _LanguageScreenState extends State<LanguageScreen> {
                   ),
                   const SizedBox(height: 12),
                 ],
+                const SizedBox(height: 8),
+                Text(
+                  selected?.text(
+                        'Name your companion (wake word)',
+                        'अपने साथी को नाम दें (पुकारने का नाम)',
+                        'Apne saathi ko naam dein (wake word)',
+                      ) ??
+                      'साथी का नाम चुनें · Name your companion',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final preset in _suggestedNames)
+                      ChoiceChip(
+                        label: Text(preset),
+                        selected: _name.text.trim() == preset,
+                        onSelected: (_) => setState(() => _name.text = preset),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _name,
+                  maxLength: 24,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: selected?.text(
+                          'Call this name to wake it up',
+                          'जगाने के लिए यही नाम बोलें',
+                          'Jagaane ke liye yahi naam bolein',
+                        ) ??
+                        'Bot name / Wake word',
+                    prefixIcon: const Icon(Icons.record_voice_over_outlined),
+                  ),
+                ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(

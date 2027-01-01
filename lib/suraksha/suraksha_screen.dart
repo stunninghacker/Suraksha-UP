@@ -54,7 +54,11 @@ class _SurakshaScreenState extends State<SurakshaScreen>
   Future<void> _startGuard() async {
     try {
       await _shield.setLanguage(_language);
+      await _shield.setBotName(AppSettings.instance.botName);
       await _shield.setAvatarMotion(AppSettings.instance.avatarMotion);
+      if (AppSettings.instance.wakeWordEnabled) {
+        await _shield.setWakeWordEnabled(true);
+      }
       await _guard.loadTrusted();
       if (mounted) {
         _guard.start();
@@ -369,7 +373,9 @@ class _SurakshaScreenState extends State<SurakshaScreen>
                                           ? Icons.check_circle_outline_rounded
                                           : Icons.layers_outlined,
                                   label: _floating
-                                      ? l.text('Mascot on', 'साथी चालू', 'Mascot on')
+                                      ? l.text('${settings.botName} on',
+                                          '${settings.botName} चालू',
+                                          '${settings.botName} on')
                                       : _overlayAllowed
                                           ? l.text('Overlay ready', 'ओवरले तैयार',
                                               'Overlay ready')

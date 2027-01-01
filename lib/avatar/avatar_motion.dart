@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 enum AvatarMove { float, nod, bounce }
 
-enum AvatarMood { calm, greeting, speaking, listening, caution }
+enum AvatarMood { calm, greeting, speaking, listening, working, caution }
 
 @immutable
 class AvatarMotion {

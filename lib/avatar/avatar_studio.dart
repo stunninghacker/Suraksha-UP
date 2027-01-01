@@ -74,6 +74,8 @@ class _AvatarStudioState extends State<AvatarStudio> {
                 AvatarMood.calm => l.text('Normal', 'सामान्य', 'Normal'),
                 AvatarMood.listening =>
                   l.text('Listening', 'सुन रही हूँ', 'Sun rahi hoon'),
+                AvatarMood.working =>
+                  l.text('Working', 'काम कर रही है', 'Kaam kar rahi hai'),
                 AvatarMood.speaking =>
                   l.text('Speaking', 'बोल रही है', 'Bol rahi hai'),
                 AvatarMood.greeting =>

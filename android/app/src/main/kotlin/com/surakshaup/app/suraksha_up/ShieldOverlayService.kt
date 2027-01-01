@@ -1,26 +1,33 @@
 package com.surakshaup.app.suraksha_up
 
+import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.Gravity
 import android.view.InputDevice
-import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -29,29 +36,45 @@ import android.widget.TextView
 import kotlin.math.hypot
 
 /**
- * Floating shield overlay (Feature 1).
+ * Floating shield companion overlay (Feature 1).
  *
- * A native view drawn with WindowManager TYPE_APPLICATION_OVERLAY so it
- * floats over other apps and survives the Flutter UI being backgrounded.
- * Solid colours, shield identity, Hindi-first, large touch targets —
- * matching lib/suraksha/shield_widget.dart.
+ * Draws a transparent, free-floating animated mascot directly over other apps
+ * using WindowManager TYPE_APPLICATION_OVERLAY.
  *
- * Fallback: if overlay permission is missing, alerts are delivered as a
- * high-priority notification + Hindi TTS instead (see showFallback).
- * Some banking apps block overlays on their own screens; the
- * notification/voice path is the safety net there. See NOTES.md.
+ * Idle corner-docking: when unused in normal ("green") state for ~4.5 seconds,
+ * the mascot smoothly dims to low opacity (0.42) and tucks partially into the
+ * nearest screen edge so it stays unobtrusive while remaining easy to tap.
+ * Any tap, drag, wake-word, listening, working, or alert wakes it back out.
  */
 class ShieldOverlayService : Service() {
 
     private lateinit var windowManager: WindowManager
     private var bubble: ShieldMascot? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
     private var trash: TextView? = null
     private var dismissedView: ShieldMascot? = null
     private var lastHoverGreeting = -20000L
     private var level: String = "green"
-    private var listening: Boolean = false
+    private var agentState: String = "normal" // normal | listening | working | speaking | greeting
     private var headline: String = ""
     private var action: String = ""
+    private var isDockedIdle = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var wakeRecognizer: SpeechRecognizer? = null
+    private var wakeActive = false
+
+    private val idleDockRunnable = Runnable {
+        if (level == "green" && agentState == "normal" && !wakeActive) {
+            dockToCorner()
+        }
+    }
+
+    private val wakeRestartRunnable = Runnable {
+        if (wakeEnabled(this) && bubble != null) {
+            startWakeListening()
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -61,6 +84,7 @@ class ShieldOverlayService : Service() {
         HindiVoice.init(this)
         startForeground(NOTIF_ID, buildServiceNotification())
         if (Settings.canDrawOverlays(this) && bubbleEnabled()) showBubble()
+        if (wakeEnabled(this)) startWakeListening()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -74,6 +98,7 @@ class ShieldOverlayService : Service() {
                     if (bubble == null) showBubble() else paintBubble()
                 }
                 if (level != "green") {
+                    undockFromCorner()
                     showFallbackNotification()
                     vibrate()
                 }
@@ -81,18 +106,29 @@ class ShieldOverlayService : Service() {
                     HindiVoice.speak("$headline. $action", ShieldLanguage.voiceLocale(this))
                 }
             }
-            ACTION_SHOW -> if (bubble == null && Settings.canDrawOverlays(this)) showBubble()
-            ACTION_LISTENING -> {
-                listening = intent.getBooleanExtra(EXTRA_LISTENING, false)
+            ACTION_SHOW -> {
+                if (bubble == null && Settings.canDrawOverlays(this)) showBubble()
+                undockFromCorner()
+                scheduleIdleDock()
+            }
+            ACTION_STATE -> {
+                agentState = intent.getStringExtra(EXTRA_STATE) ?: "normal"
+                if (agentState != "normal") undockFromCorner() else scheduleIdleDock()
                 paintBubble()
+            }
+            ACTION_WAKE_WORD -> {
+                val enabled = intent.getBooleanExtra(EXTRA_WAKE_ENABLED, false)
+                if (enabled) startWakeListening() else stopWakeListening()
             }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        stopWakeListening()
         bubble?.animate()?.cancel()
-        removeView(bubble); bubble = null; visible = false
+        removeView(bubble); bubble = null; bubbleParams = null; visible = false
         dismissedView?.animate()?.cancel()
         removeView(dismissedView); dismissedView = null
         removeView(trash); trash = null
@@ -104,44 +140,214 @@ class ShieldOverlayService : Service() {
     private fun showBubble() {
         val tv = ShieldMascot(this).apply {
             isFocusable = true
-            elevation = dp(4).toFloat()
-            setOnClickListener { openApp() }
+            setOnClickListener {
+                undockFromCorner()
+                openApp()
+            }
             setOnHoverListener { _, event ->
                 val now = SystemClock.elapsedRealtime()
                 if (event.actionMasked == MotionEvent.ACTION_HOVER_ENTER &&
                     event.isFromSource(InputDevice.SOURCE_MOUSE) && now - lastHoverGreeting > 20000) {
                     lastHoverGreeting = now
-                    HindiVoice.speak(copy("Tap to talk to Suraksha.", "सुरक्षा से बात करने के लिए छुएँ।",
-                        "Suraksha se baat karne ke liye tap karein."), ShieldLanguage.voiceLocale(this@ShieldOverlayService))
+                    undockFromCorner()
+                    scheduleIdleDock()
+                    HindiVoice.speak(
+                        copy("Tap to talk to Suraksha.", "सुरक्षा से बात करने के लिए छुएँ।",
+                            "Suraksha se baat karne ke liye tap karein."),
+                        ShieldLanguage.voiceLocale(this@ShieldOverlayService),
+                    )
                 }
                 false
             }
         }
         bubble = tv
-        paintBubble()
-        val params = overlayParams(width = dp(72), height = dp(72)).apply {
+        val params = overlayParams(width = dp(76), height = dp(76)).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = dp(8); y = dp(160)
+            x = dp(10); y = dp(160)
+            flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         }
+        bubbleParams = params
+        paintBubble()
         makeDraggable(tv, params)
-        if (attach(tv, params)) visible = true else bubble = null
+        if (attach(tv, params)) {
+            visible = true
+            scheduleIdleDock()
+        } else {
+            bubble = null
+            bubbleParams = null
+        }
     }
 
     private fun paintBubble() {
         val tv = bubble ?: return
-        val displayState = if (listening && level != "red") "listening" else level
+        val displayState = when {
+            level == "red" || level == "yellow" -> level
+            agentState != "normal" -> agentState
+            else -> "green"
+        }
         tv.signal = displayState
         tv.contentDescription = when (displayState) {
-            "listening" -> copy("Shield: listening", "ढाल: सुन रही हूँ", "Shield: sun rahi hoon")
+            "listening" -> copy("Companion: listening", "साथी: सुन रही हूँ", "Saathi: sun rahi hoon")
+            "working" -> copy("Companion: working", "साथी: काम कर रही है", "Saathi: kaam kar rahi hai")
+            "speaking" -> copy("Companion: speaking", "साथी: बोल रही है", "Saathi: bol rahi hai")
+            "greeting" -> copy("Companion: awake", "साथी: जाग गई", "Saathi: jaag gayi")
             "red" -> copy("Shield: possible scam", "ढाल: धोखे की आशंका", "Shield: dhokhe ki aashanka")
             "yellow" -> copy("Shield: caution", "ढाल: सावधान", "Shield: saavdhan")
-            else -> copy("Talk to Suraksha", "सुरक्षा से बात करें", "Suraksha se baat karein")
+            else -> copy("Talk to ${botName(this)}", "${botName(this)} से बात करें", "${botName(this)} se baat karein")
         }
         if (displayState != "green" && ValueAnimator.areAnimatorsEnabled()) {
             tv.animate().scaleX(1.08f).scaleY(1.08f).setDuration(140).withEndAction {
                 tv.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
             }.start()
         }
+    }
+
+    // --- Idle corner-docking & low opacity ----------------------------
+
+    private fun scheduleIdleDock() {
+        mainHandler.removeCallbacks(idleDockRunnable)
+        if (level == "green" && agentState == "normal" && !wakeActive) {
+            mainHandler.postDelayed(idleDockRunnable, 4500L)
+        }
+    }
+
+    private fun dockToCorner() {
+        val tv = bubble ?: return
+        val params = bubbleParams ?: return
+        if (isDockedIdle) return
+        isDockedIdle = true
+        tv.animate().alpha(0.42f).scaleX(0.86f).scaleY(0.86f).setDuration(320).start()
+        val tuckedX = -dp(30) // peek out from the edge ("visible a little bit")
+        animateParamsX(params.x, tuckedX)
+    }
+
+    private fun undockFromCorner() {
+        mainHandler.removeCallbacks(idleDockRunnable)
+        val tv = bubble ?: return
+        val params = bubbleParams ?: return
+        tv.animate().alpha(1.0f).scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
+        if (isDockedIdle || params.x < dp(6)) {
+            isDockedIdle = false
+            animateParamsX(params.x, dp(10))
+        }
+    }
+
+    private fun animateParamsX(fromX: Int, toX: Int) {
+        val tv = bubble ?: return
+        val params = bubbleParams ?: return
+        if (!ValueAnimator.areAnimatorsEnabled() || fromX == toX) {
+            params.x = toX
+            runCatching { windowManager.updateViewLayout(tv, params) }
+            return
+        }
+        ValueAnimator.ofInt(fromX, toX).apply {
+            duration = 240
+            addUpdateListener {
+                val v = bubble ?: return@addUpdateListener
+                val p = bubbleParams ?: return@addUpdateListener
+                p.x = it.animatedValue as Int
+                runCatching { windowManager.updateViewLayout(v, p) }
+            }
+            start()
+        }
+    }
+
+    // --- Optional hands-free wake-word listener -----------------------
+
+    private fun startWakeListening() {
+        if (wakeActive || !wakeEnabled(this)) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) return
+        mainHandler.removeCallbacks(wakeRestartRunnable)
+        wakeActive = true
+        runCatching {
+            val sr = if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            } else {
+                SpeechRecognizer.createSpeechRecognizer(this)
+            }
+            wakeRecognizer = sr
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!text.isNullOrBlank() && matchesBotName(text)) {
+                        handleWakePhrase(text)
+                    }
+                }
+                override fun onResults(results: Bundle?) {
+                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    wakeActive = false
+                    wakeRecognizer?.destroy()
+                    wakeRecognizer = null
+                    if (!text.isNullOrBlank() && matchesBotName(text)) {
+                        handleWakePhrase(text)
+                    } else if (wakeEnabled(this@ShieldOverlayService)) {
+                        mainHandler.postDelayed(wakeRestartRunnable, 600L)
+                    }
+                }
+                override fun onError(error: Int) {
+                    wakeActive = false
+                    wakeRecognizer?.destroy()
+                    wakeRecognizer = null
+                    if (wakeEnabled(this@ShieldOverlayService)) {
+                        val delay = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500L else 900L
+                        mainHandler.postDelayed(wakeRestartRunnable, delay)
+                    }
+                }
+            })
+            sr.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, ShieldLanguage.voiceLocale(this@ShieldOverlayService))
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            })
+        }.onFailure {
+            wakeActive = false
+            wakeRecognizer?.destroy()
+            wakeRecognizer = null
+        }
+    }
+
+    private fun stopWakeListening() {
+        mainHandler.removeCallbacks(wakeRestartRunnable)
+        wakeActive = false
+        wakeRecognizer?.destroy()
+        wakeRecognizer = null
+    }
+
+    private fun matchesBotName(spoken: String): Boolean {
+        val target = botName(this).trim().lowercase()
+        if (target.isEmpty()) return false
+        val low = spoken.lowercase()
+        if (target in low) return true
+        // Common Hindi/English phonetic variants for default names.
+        return when (target) {
+            "suraksha" -> "सुरक्षा" in low || "suraksha" in low || "suraksh" in low
+            "saathi" -> "साथी" in low || "saathi" in low || "sathi" in low
+            "raksha" -> "रक्षा" in low || "raksha" in low
+            "kavach" -> "कवच" in low || "kavach" in low
+            else -> false
+        }
+    }
+
+    private fun handleWakePhrase(spoken: String) {
+        stopWakeListening()
+        undockFromCorner()
+        agentState = "greeting"
+        paintBubble()
+        val name = botName(this)
+        val remainder = spoken.replace(Regex(Regex.escape(name), RegexOption.IGNORE_CASE), "").trim()
+        openApp(voiceCommand = remainder.ifBlank { null })
+        mainHandler.postDelayed({
+            if (wakeEnabled(this)) startWakeListening()
+        }, 4000L)
     }
 
     // --- Fallback: notification + voice -------------------------------
@@ -151,8 +357,7 @@ class ShieldOverlayService : Service() {
         ensureChannel(nm)
         val open = PendingIntent.getActivity(
             this, 1,
-            Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE,
         )
         val notif = Notification.Builder(this, CHANNEL_ALERTS)
@@ -173,33 +378,34 @@ class ShieldOverlayService : Service() {
         return Notification.Builder(this, CHANNEL_SERVICE)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("Suraksha UP")
-            .setContentText(copy("On-device shield service", "फ़ोन पर चल रही ढाल", "Phone par chal rahi shield"))
+            .setContentText(copy("On-device companion active", "फ़ोन पर सुरक्षा साथी चालू", "Phone par Suraksha Saathi chalu"))
             .setOngoing(true)
             .build()
     }
 
     private fun ensureChannel(nm: NotificationManager) {
         nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_SERVICE, "Suraksha shield",
-                NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel(CHANNEL_SERVICE, "Suraksha shield", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ALERTS, "Suraksha warnings",
-                NotificationManager.IMPORTANCE_HIGH))
+            NotificationChannel(CHANNEL_ALERTS, "Suraksha warnings", NotificationManager.IMPORTANCE_HIGH))
     }
 
     // --- Helpers --------------------------------------------------------
 
-    private fun openApp() {
+    private fun openApp(voiceCommand: String? = null) {
         val guide = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(MainActivity.VOICE_GUIDE, true)
+        if (!voiceCommand.isNullOrBlank()) {
+            guide.putExtra(MainActivity.VOICE_COMMAND, voiceCommand)
+        }
         try {
             startActivity(guide)
         } catch (_: SecurityException) {
-            HindiVoice.speak(copy("Open Suraksha to talk.", "बात करने के लिए सुरक्षा खोलें।",
-                "Baat karne ke liye Suraksha kholein."), ShieldLanguage.voiceLocale(this))
+            HindiVoice.speak(
+                copy("Open Suraksha to talk.", "बात करने के लिए सुरक्षा खोलें।", "Baat karne ke liye Suraksha kholein."),
+                ShieldLanguage.voiceLocale(this),
+            )
         }
     }
 
@@ -210,8 +416,7 @@ class ShieldOverlayService : Service() {
             else -> return
         }
         val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= 31) {
-            (getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager)
-                .defaultVibrator
+            (getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
         } else {
             @Suppress("DEPRECATION")
             getSystemService(VIBRATOR_SERVICE) as Vibrator
@@ -231,6 +436,7 @@ class ShieldOverlayService : Service() {
         clearTrash()
         val view = bubble ?: return
         bubble = null
+        bubbleParams = null
         view.isEnabled = false
         if (ValueAnimator.areAnimatorsEnabled()) {
             dismissedView?.animate()?.cancel()
@@ -313,6 +519,7 @@ class ShieldOverlayService : Service() {
         view.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    undockFromCorner()
                     startX = params.x; startY = params.y
                     touchX = e.rawX; touchY = e.rawY
                     dragging = false; hovering = false
@@ -342,11 +549,13 @@ class ShieldOverlayService : Service() {
                 MotionEvent.ACTION_UP -> {
                     if (!dragging) v.performClick()
                     else if (isOverTrash(e.rawX, e.rawY)) dismissBubble()
+                    else scheduleIdleDock()
                     clearTrash()
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     clearTrash()
+                    scheduleIdleDock()
                     true
                 }
                 else -> false
@@ -372,8 +581,10 @@ class ShieldOverlayService : Service() {
     companion object {
         const val ACTION_ALERT = "suraksha.ALERT"
         private const val ACTION_SHOW = "suraksha.SHOW"
-        private const val ACTION_LISTENING = "suraksha.LISTENING"
-        private const val EXTRA_LISTENING = "listening"
+        private const val ACTION_STATE = "suraksha.STATE"
+        private const val ACTION_WAKE_WORD = "suraksha.WAKE_WORD"
+        private const val EXTRA_STATE = "state"
+        private const val EXTRA_WAKE_ENABLED = "wake_enabled"
         @Volatile var visible = false
             private set
         const val EXTRA_LEVEL = "level"
@@ -384,6 +595,31 @@ class ShieldOverlayService : Service() {
         private const val CHANNEL_ALERTS = "suraksha_alerts"
         private const val NOTIF_ID = 1930
         private const val NOTIF_ALERT_ID = 1931
+
+        fun botName(context: Context): String =
+            context.getSharedPreferences("suraksha_native", Context.MODE_PRIVATE)
+                .getString("bot_name", "Suraksha")?.takeIf { it.isNotBlank() } ?: "Suraksha"
+
+        fun setBotName(context: Context, name: String) {
+            val clean = name.trim().take(24).ifEmpty { "Suraksha" }
+            context.getSharedPreferences("suraksha_native", Context.MODE_PRIVATE).edit()
+                .putString("bot_name", clean).apply()
+        }
+
+        fun wakeEnabled(context: Context): Boolean =
+            context.getSharedPreferences("suraksha_native", Context.MODE_PRIVATE)
+                .getBoolean("wake_word_enabled", false)
+
+        fun setWakeWordEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences("suraksha_native", Context.MODE_PRIVATE).edit()
+                .putBoolean("wake_word_enabled", enabled).apply()
+            if (visible) {
+                val i = Intent(context, ShieldOverlayService::class.java)
+                    .setAction(ACTION_WAKE_WORD)
+                    .putExtra(EXTRA_WAKE_ENABLED, enabled)
+                runCatching { context.startService(i) }
+            }
+        }
 
         fun start(context: Context) {
             context.getSharedPreferences("suraksha_native", Context.MODE_PRIVATE).edit()
@@ -409,7 +645,6 @@ class ShieldOverlayService : Service() {
             try {
                 context.startForegroundService(i)
             } catch (_: IllegalStateException) {
-                // Android may block a foreground-service launch from the background.
                 val manager = context.getSystemService(NotificationManager::class.java)
                 manager.createNotificationChannel(NotificationChannel(
                     CHANNEL_ALERTS, "Suraksha warnings", NotificationManager.IMPORTANCE_HIGH))
@@ -426,12 +661,16 @@ class ShieldOverlayService : Service() {
             }
         }
 
-        fun setListening(context: Context, isListening: Boolean) {
+        fun setState(context: Context, state: String) {
             if (!visible) return
             val i = Intent(context, ShieldOverlayService::class.java)
-                .setAction(ACTION_LISTENING)
-                .putExtra(EXTRA_LISTENING, isListening)
+                .setAction(ACTION_STATE)
+                .putExtra(EXTRA_STATE, state)
             runCatching { context.startService(i) }
+        }
+
+        fun setListening(context: Context, isListening: Boolean) {
+            setState(context, if (isListening) "listening" else "normal")
         }
 
         fun stop(context: Context) {
