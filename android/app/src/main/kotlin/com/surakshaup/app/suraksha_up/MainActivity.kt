@@ -25,8 +25,10 @@ class MainActivity : FlutterActivity() {
     private var shieldChannel: MethodChannel? = null
     private var recognizer: SpeechRecognizer? = null
     private var speechResult: MethodChannel.Result? = null
+    private var micPermissionResult: MethodChannel.Result? = null
     private var foreground = false
     private var resumeSpeech = false
+    private var triedStandardFallback = false
 
     private fun listen(result: MethodChannel.Result) {
         if (!foreground) {
@@ -37,11 +39,14 @@ class MainActivity : FlutterActivity() {
             result.error("busy", null, null)
             return
         }
-        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            result.error("offline_unavailable", null, null)
+        val hasOnDevice = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+        val hasAnyRecognizer = hasOnDevice || SpeechRecognizer.isRecognitionAvailable(this)
+        if (!hasAnyRecognizer) {
+            result.error("speech_unavailable", null, null)
             return
         }
         speechResult = result
+        triedStandardFallback = false
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1930)
         } else startListening()
@@ -49,16 +54,37 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        if (requestCode == 1932) {
+            val r = micPermissionResult
+            micPermissionResult = null
+            r?.success(granted)
+            if (granted && ShieldOverlayService.wakeEnabled(this)) {
+                ShieldOverlayService.setWakeWordEnabled(this, true)
+            }
+            return
+        }
         if (requestCode != 1930 || speechResult == null) return
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+        if (granted) {
             if (foreground) startListening() else resumeSpeech = true
         } else finishListening(error = "microphone_denied")
     }
 
-    private fun startListening() {
-        if (Build.VERSION.SDK_INT < 31) return finishListening(error = "offline_unavailable")
+    private fun startListening(forceStandard: Boolean = false) {
+        // Pause wake-word recognizer so it never contends for the microphone.
+        if (ShieldOverlayService.wakeEnabled(this)) {
+            ShieldOverlayService.setWakeWordEnabled(this, false)
+        }
+        val useOnDevice = !forceStandard &&
+            Build.VERSION.SDK_INT >= 31 &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
         try {
-            val speech = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            val speech = if (useOnDevice) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            } else {
+                triedStandardFallback = true
+                SpeechRecognizer.createSpeechRecognizer(this)
+            }
             recognizer = speech
             speech.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -66,7 +92,16 @@ class MainActivity : FlutterActivity() {
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() = Unit
-                override fun onError(error: Int) = finishListening(error = "speech_$error")
+                override fun onError(error: Int) {
+                    if (useOnDevice && !triedStandardFallback && SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
+                        triedStandardFallback = true
+                        recognizer?.destroy()
+                        recognizer = null
+                        startListening(forceStandard = true)
+                        return
+                    }
+                    finishListening(error = "speech_$error")
+                }
                 override fun onResults(results: Bundle?) = finishListening(
                     results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
                 override fun onPartialResults(partialResults: Bundle?) = Unit
@@ -75,11 +110,16 @@ class MainActivity : FlutterActivity() {
             speech.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, ShieldLanguage.voiceLocale(this@MainActivity))
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                if (useOnDevice) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             })
         } catch (_: RuntimeException) {
-            finishListening(error = "offline_unavailable")
+            if (useOnDevice && !triedStandardFallback && SpeechRecognizer.isRecognitionAvailable(this)) {
+                triedStandardFallback = true
+                startListening(forceStandard = true)
+            } else {
+                finishListening(error = "speech_unavailable")
+            }
         }
     }
 
@@ -90,6 +130,9 @@ class MainActivity : FlutterActivity() {
         val current = recognizer
         recognizer = null
         current?.destroy()
+        if (ShieldOverlayService.wakeEnabled(this)) {
+            ShieldOverlayService.setWakeWordEnabled(this, true)
+        }
         if (error == null) result?.success(text) else result?.error(error, null, null)
     }
 
@@ -196,6 +239,29 @@ class MainActivity : FlutterActivity() {
                         if (requested) intent?.removeExtra(VOICE_GUIDE)
                         result.success(requested)
                     }
+                    "takeVoiceCommand" -> {
+                        val cmd = intent?.getStringExtra(VOICE_COMMAND)
+                        if (cmd != null) intent?.removeExtra(VOICE_COMMAND)
+                        result.success(cmd)
+                    }
+                    "setBotName" -> {
+                        ShieldOverlayService.setBotName(this@MainActivity, call.argument<String>("name") ?: "Suraksha")
+                        result.success(null)
+                    }
+                    "setOverlayState" -> {
+                        ShieldOverlayService.setState(this@MainActivity, call.argument<String>("state") ?: "normal")
+                        result.success(null)
+                    }
+                    "setWakeWordEnabled" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        if (enabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            micPermissionResult = result
+                            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1932)
+                        } else {
+                            ShieldOverlayService.setWakeWordEnabled(this@MainActivity, enabled)
+                            result.success(true)
+                        }
+                    }
                     "setAvatarMotion" -> {
                         val move = call.argument<String>("move") ?: "float"
                         val speed = call.argument<Number>("speed")?.toFloat() ?: 1f
@@ -285,5 +351,6 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         const val VOICE_GUIDE = "com.surakshaup.app.OPEN_VOICE_GUIDE"
+        const val VOICE_COMMAND = "com.surakshaup.app.VOICE_COMMAND"
     }
 }

@@ -6,6 +6,7 @@ import '../events/threat_events.dart';
 import '../settings/app_settings.dart';
 import '../settings/language_screen.dart';
 import '../suraksha/safety_tools.dart';
+import '../suraksha/shield_overlay_service.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -22,12 +23,34 @@ class SettingsScreen extends StatelessWidget {
       children: [
         SafetyTile(
           icon: Icons.language_rounded,
-          title: l.text('Language', 'भाषा', 'Bhasha'),
-          subtitle: l.label,
+          title: l.text('Language & bot name', 'भाषा और साथी का नाम',
+              'Bhasha aur bot name'),
+          subtitle: '${l.label} · ${settings.botName}',
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (route) =>
                 LanguageScreen(onDone: () => Navigator.pop(route)),
           )),
+        ),
+        SwitchListTile(
+          title: Text(l.text(
+            'Wake word ("${settings.botName}")',
+            'पुकारकर जगाएं ("${settings.botName}")',
+            'Pukaar kar jagaayein ("${settings.botName}")',
+          )),
+          subtitle: Text(l.text(
+            'Say "${settings.botName}" when overlay is active',
+            'ओवरले चालू होने पर "${settings.botName}" बोलकर जगाएं',
+            'Overlay on hone par "${settings.botName}" bolkar jagaayein',
+          )),
+          secondary: const Icon(Icons.hearing_rounded),
+          value: settings.wakeWordEnabled,
+          onChanged: (enabled) async {
+            var granted = true;
+            try {
+              granted = await ShieldOverlayService().setWakeWordEnabled(enabled);
+            } catch (_) {}
+            await settings.setWakeWordEnabled(enabled && granted);
+          },
         ),
         SwitchListTile(
           title: Text(l.text('Dark appearance', 'गहरा रंग', 'Dark appearance')),

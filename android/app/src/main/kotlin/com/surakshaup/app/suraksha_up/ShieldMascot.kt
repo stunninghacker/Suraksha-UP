@@ -11,16 +11,20 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Cute floating shield companion ("Suraksha Saathi") matching lib/avatar/suraksha_avatar.dart.
+ * Transparent, free-floating animated shield agent ("Suraksha Saathi").
+ * No circular app-badge background — the character floats directly over apps.
  *
- * Animations:
- * - normal ("green"): gentle breathing bob/nod/bounce + cheerful blink cycle
- * - listening ("listening"): continuous sound-wave ripple rings, tilted attentive
- *   posture, wide glossy eyes, cupped ear hand, and animated 3-bar equalizer badge
- * - alert ("yellow" / "red"): steady warning pulse ring + raised shield posture + '!'
+ * States:
+ * - "green": calm breathing float/nod/bounce + blink
+ * - "greeting": wakes up, raises both hands excitedly, happy eyes
+ * - "listening": leans forward/down, raises hands forward, sound-wave arcs + equalizer
+ * - "working": busy scanning motion, orbiting saffron/jade dots, spinning badge arc
+ * - "speaking": animated mouth + gentle hand gesture
+ * - "yellow" / "red": alert pulse ring + raised caution posture + '!'
  */
 internal class ShieldMascot(context: Context) : View(context) {
     var signal = "green"
@@ -119,8 +123,11 @@ internal class ShieldMascot(context: Context) : View(context) {
         if (!ValueAnimator.areAnimatorsEnabled()) return
         loadSettings()
         when (signal) {
-            "listening" -> startAnimator(durationMs = 1150L, repeat = true)
-            "red", "yellow" -> startAnimator(durationMs = 1400L, repeat = true)
+            "listening" -> startAnimator(durationMs = 1100L, repeat = true)
+            "working" -> startAnimator(durationMs = 900L, repeat = true)
+            "speaking" -> startAnimator(durationMs = 460L, repeat = true)
+            "greeting" -> startAnimator(durationMs = 850L, repeat = true)
+            "red", "yellow" -> startAnimator(durationMs = 1350L, repeat = true)
             else -> postDelayed(idleLoop, 450L)
         }
     }
@@ -128,20 +135,29 @@ internal class ShieldMascot(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val isListening = signal == "listening"
+        val isWorking = signal == "working"
+        val isSpeaking = signal == "speaking"
+        val isGreeting = signal == "greeting"
         val isRed = signal == "red"
         val isYellow = signal == "yellow"
         val isAlert = isRed || isYellow
         val rad = phase * 2f * PI.toFloat()
         val swing = sin(rad)
+        val bob = sin(rad * 2f)
 
         val dy = when {
-            isListening -> -2.5f + swing * 2.4f
-            isAlert -> sin(rad * 2f) * 1.2f
+            isListening -> 3.5f + swing * 2.0f // leans down slightly while listening
+            isWorking -> -2.0f + bob * 2.2f
+            isGreeting -> -abs(swing) * 6.5f
+            isSpeaking -> -abs(swing) * 3.0f
+            isAlert -> bob * 1.4f
             move == "bounce" -> -abs(swing) * 7.5f * travel
             else -> swing * 4.2f * travel
         }
         val tilt = when {
-            isListening -> -10f + swing * 3f
+            isListening -> -11f + swing * 3f
+            isWorking -> swing * 4.5f
+            isGreeting -> swing * 8f
             move == "nod" && !isAlert -> swing * 8f * travel
             else -> swing * 2.8f * travel
         }
@@ -184,38 +200,42 @@ internal class ShieldMascot(context: Context) : View(context) {
         canvas.save()
         canvas.scale(width / 120f, height / 120f)
 
-        // Outer soft paper badge disk for legibility over any app wallpaper.
-        fill(Color.WHITE)
-        canvas.drawCircle(60f, 60f, 57f, paint)
-        fill(
-            when {
-                isRed -> 0xfffbe6e4.toInt()
-                isYellow -> 0xfffff3db.toInt()
-                isListening -> 0xffe5f5ed.toInt()
-                else -> 0xffdff0e5.toInt()
-            },
-        )
-        canvas.drawCircle(60f, 60f, 52f, paint)
-
-        // Pulsing rings for listening / alert states.
+        // Pulsing sound-wave or alert rings (drawn transparently without any solid disk).
         if (isListening || isAlert) {
             for (i in 0..1) {
                 val wave = (phase + i * .5f) % 1f
-                val r = 42f + wave * 15f
+                val r = 41f + wave * 17f
                 val ringColor = when {
                     isRed -> 0xffb3261e.toInt()
                     isYellow -> 0xffc97d1d.toInt()
                     i == 0 -> saffron
                     else -> 0xff1f8a6b.toInt()
                 }
-                line(3.0f, withAlpha(ringColor, (1f - wave) * .65f))
-                canvas.drawCircle(60f, 60f, r, paint)
+                line(3.0f, withAlpha(ringColor, (1f - wave) * .72f))
+                canvas.drawCircle(60f, 61f, r, paint)
             }
         }
+
+        // Subtle grounded foot shadow so the floating agent reads over any background.
+        fill(withAlpha(ink, .22f))
+        val shadowW = (48f - dy * 1.1f).coerceIn(34f, 56f)
+        rect.set(60f - shadowW / 2f, 105f, 60f + shadowW / 2f, 113f)
+        canvas.drawOval(rect, paint)
 
         canvas.translate(60f, 62f + dy)
         canvas.rotate(tilt)
         canvas.translate(-60f, -62f)
+
+        // Working mode: orbiting saffron/jade dots.
+        if (isWorking) {
+            for (i in 0..2) {
+                val angle = rad + i * (2f * PI.toFloat() / 3f)
+                val ox = 60f + cos(angle) * 44f
+                val oy = 56f + sin(angle) * 40f
+                fill(if (i == 0) saffron else 0xff1f8a6b.toInt())
+                canvas.drawCircle(ox, oy, 3.4f, paint)
+            }
+        }
 
         // Side ear tufts.
         fill(bodyEdge)
@@ -229,21 +249,44 @@ internal class ShieldMascot(context: Context) : View(context) {
         rect.set(84f, 24.5f, 96f, 39.5f)
         canvas.drawOval(rect, paint)
 
-        // Mitten hands (cupped to ear when listening!).
-        val leftY = if (isAlert) 52f else 70f - swing * 2f
-        val rightX = if (isAlert) 105f else 102f
-        val rightY = if (isListening) 55f + swing * 1.6f else if (isAlert) 52f else 70f + swing * 2f
+        // Mitten hands: raised up when greeting, forward when listening, busy when working.
+        val leftX = when {
+            isAlert -> 15f
+            isGreeting -> 16f
+            isWorking -> 22f
+            else -> 18f
+        }
+        val leftY = when {
+            isGreeting -> 44f + swing * 6f
+            isListening -> 51f - swing * 3f
+            isWorking -> 62f + bob * 3.5f
+            isAlert -> 52f
+            else -> 70f - swing * 2f
+        }
+        val rightX = when {
+            isAlert -> 105f
+            isGreeting -> 104f
+            isWorking -> 98f
+            else -> 102f
+        }
+        val rightY = when {
+            isGreeting -> 44f - swing * 6f
+            isListening -> 51f + swing * 3f
+            isWorking -> 62f - bob * 3.5f
+            isAlert -> 52f
+            else -> 70f + swing * 2f
+        }
         line(5.8f, ink)
-        canvas.drawLine(30f, 64f, if (isAlert) 15f else 18f, leftY, paint)
+        canvas.drawLine(30f, 64f, leftX, leftY, paint)
         canvas.drawLine(90f, 64f, rightX, rightY, paint)
         fill(paper)
-        canvas.drawCircle(if (isAlert) 15f else 18f, leftY, 6f, paint)
-        canvas.drawCircle(rightX, rightY, 6f, paint)
+        canvas.drawCircle(leftX, leftY, 6.2f, paint)
+        canvas.drawCircle(rightX, rightY, 6.2f, paint)
         line(2f, ink)
-        canvas.drawCircle(if (isAlert) 15f else 18f, leftY, 6f, paint)
-        canvas.drawCircle(rightX, rightY, 6f, paint)
+        canvas.drawCircle(leftX, leftY, 6.2f, paint)
+        canvas.drawCircle(rightX, rightY, 6.2f, paint)
 
-        // Body + subtle saffron collar band.
+        // Body + saffron collar band.
         fill(bodyFill)
         canvas.drawPath(crest, paint)
         canvas.save()
@@ -287,14 +330,22 @@ internal class ShieldMascot(context: Context) : View(context) {
 
         // Expressive eyes with glossy catchlights.
         val blink = signal == "green" && phase in .85f..0.91f
-        if (blink) {
-            line(2.3f, ink)
-            canvas.drawLine(45.5f, 55.5f, 52.5f, 55.5f, paint)
-            canvas.drawLine(67.5f, 55.5f, 74.5f, 55.5f, paint)
+        val happySquint = isGreeting && swing > .45f
+        if (blink || happySquint) {
+            line(2.4f, ink)
+            if (happySquint) {
+                rect.set(45f, 52f, 53f, 58.5f)
+                canvas.drawArc(rect, 190f, 160f, false, paint)
+                rect.set(67f, 52f, 75f, 58.5f)
+                canvas.drawArc(rect, 190f, 160f, false, paint)
+            } else {
+                canvas.drawLine(45.5f, 55.5f, 52.5f, 55.5f, paint)
+                canvas.drawLine(67.5f, 55.5f, 74.5f, 55.5f, paint)
+            }
         } else {
             val eyeH = if (isListening) 9.5f else 8f
             val eyeW = if (isListening) 6.4f else 5.8f
-            val gx = if (isListening) 1.3f else 0f
+            val gx = if (isListening) 1.3f else if (isWorking) swing * 1.5f else 0f
             fill(ink)
             rect.set(49f + gx - eyeW / 2, 55.2f - eyeH / 2, 49f + gx + eyeW / 2, 55.2f + eyeH / 2)
             canvas.drawOval(rect, paint)
@@ -308,23 +359,31 @@ internal class ShieldMascot(context: Context) : View(context) {
         }
 
         // Mouth.
-        line(2.3f, ink)
         when {
+            isSpeaking -> {
+                fill(ink)
+                val h = 4.2f + 5.6f * abs(swing)
+                rect.set(55.2f, 64.8f - h / 2f, 64.8f, 64.8f + h / 2f)
+                canvas.drawOval(rect, paint)
+            }
             isListening -> {
+                line(2.2f, ink)
                 rect.set(57.4f, 62.8f, 62.6f, 67.4f)
                 canvas.drawOval(rect, paint)
             }
             isAlert -> {
+                line(2.2f, ink)
                 rect.set(55.5f, 64.5f, 64.5f, 69.5f)
                 canvas.drawArc(rect, 205f, 130f, false, paint)
             }
             else -> {
+                line(2.3f, ink)
                 rect.set(54.5f, 57.5f, 65.5f, 69f)
                 canvas.drawArc(rect, 18f, 144f, false, paint)
             }
         }
 
-        // Belly medallion: animated equalizer when listening, '!' on alert, check when safe.
+        // Belly medallion: equalizer when listening, spinning arc when working, '!' on alert, check when safe.
         fill(paper)
         canvas.drawCircle(60f, 84.5f, 9.2f, paint)
         line(1.9f, withAlpha(ink, .7f))
@@ -337,6 +396,11 @@ internal class ShieldMascot(context: Context) : View(context) {
                     val x = 60f + i * 4f
                     canvas.drawLine(x, 84.5f - bar / 2f, x, 84.5f + bar / 2f, paint)
                 }
+            }
+            isWorking -> {
+                line(2.4f, saffron)
+                rect.set(55.2f, 79.7f, 64.8f, 89.3f)
+                canvas.drawArc(rect, phase * 360f, 240f, false, paint)
             }
             isAlert -> {
                 line(2.6f, bodyEdge)
@@ -352,7 +416,7 @@ internal class ShieldMascot(context: Context) : View(context) {
         }
 
         // Marigold crest jewel.
-        val gemScale = if (isListening) 1.15f + abs(swing) * .15f else 1f
+        val gemScale = if (isListening || isWorking) 1.15f + abs(swing) * .15f else 1f
         fill(gold)
         canvas.drawCircle(60f, 19.5f, 5.5f * gemScale, paint)
         line(2f, ink)

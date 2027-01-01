@@ -48,6 +48,7 @@ class _SurakshaAvatarState extends State<SurakshaAvatar>
   Duration get _period => switch (widget.mood) {
         AvatarMood.speaking => const Duration(milliseconds: 440),
         AvatarMood.listening => const Duration(milliseconds: 1150),
+        AvatarMood.working => const Duration(milliseconds: 900),
         AvatarMood.greeting => const Duration(milliseconds: 950),
         AvatarMood.caution => const Duration(milliseconds: 1200),
         AvatarMood.calm => widget.motion.period,
@@ -136,8 +137,9 @@ class _PuppetPainter extends CustomPainter {
             : motion.travel;
 
     final dy = switch (mood) {
-      AvatarMood.listening => -3.0 + swing * 2.2,
-      AvatarMood.greeting => -swing.abs() * 5.0,
+      AvatarMood.listening => 3.5 + swing * 2.0, // leans down slightly
+      AvatarMood.working => -2.0 + bob * 2.2,
+      AvatarMood.greeting => -swing.abs() * 6.5,
       AvatarMood.speaking => -swing.abs() * 3.0,
       AvatarMood.caution => bob * 1.4,
       AvatarMood.calm => switch (motion.move) {
@@ -148,7 +150,8 @@ class _PuppetPainter extends CustomPainter {
     };
 
     final tilt = switch (mood) {
-      AvatarMood.listening => -.11 + swing * .03,
+      AvatarMood.listening => -.12 + swing * .03,
+      AvatarMood.working => swing * .05,
       AvatarMood.greeting => swing * .085,
       AvatarMood.speaking => swing * .035,
       AvatarMood.caution => swing * .025,
@@ -159,6 +162,7 @@ class _PuppetPainter extends CustomPainter {
 
     final isCaution = mood == AvatarMood.caution;
     final isListening = mood == AvatarMood.listening;
+    final isWorking = mood == AvatarMood.working;
     final bodyFill = isCaution ? _amber : _jade;
     final bodyEdge = isCaution ? _amberShade : _jadeShade;
     final faceFill = isCaution ? _warmFace : _mint;
@@ -237,23 +241,40 @@ class _PuppetPainter extends CustomPainter {
       paint,
     );
 
+    // Working mode: rotating saffron/jade orbit dots around crest.
+    if (isWorking) {
+      for (var i = 0; i < 3; i++) {
+        final angle = phase + i * (math.pi * 2 / 3);
+        final ox = 60 + math.cos(angle) * 44;
+        final oy = 56 + math.sin(angle) * 40;
+        fill(i == 0 ? _saffron : _jade);
+        canvas.drawCircle(Offset(ox, oy), 3.2, paint);
+      }
+    }
+
     // Stubby mitten hands (left & right).
-    final leftHandY = isCaution ? 52 + bob * 1.5 : 70 - swing * 2.5;
-    final leftHandX = isCaution ? 15.0 : 18.0;
+    final leftHandPos = switch (mood) {
+      AvatarMood.greeting => Offset(16, 46 + swing * 6), // raised up!
+      AvatarMood.listening => Offset(18, 52 - swing * 3), // raised forward
+      AvatarMood.working => Offset(22, 62 + bob * 3.5), // busy working
+      AvatarMood.caution => Offset(15, 52 + bob * 1.5),
+      _ => Offset(18, 70 - swing * 2.5),
+    };
     final rightHandPos = switch (mood) {
-      AvatarMood.greeting => Offset(104, 48 + swing * 7),
-      AvatarMood.listening => Offset(102, 56 + swing * 1.5), // cupped near ear
+      AvatarMood.greeting => Offset(104, 46 - swing * 6), // raised up!
+      AvatarMood.listening => Offset(102, 52 + swing * 3), // raised forward
+      AvatarMood.working => Offset(98, 62 - bob * 3.5), // busy working
       AvatarMood.caution => Offset(105, 52 - bob * 1.5),
       _ => Offset(102, 70 + swing * 2.2),
     };
     stroke(5.8, _ink);
-    canvas.drawLine(const Offset(30, 64), Offset(leftHandX, leftHandY), paint);
+    canvas.drawLine(const Offset(30, 64), leftHandPos, paint);
     canvas.drawLine(const Offset(90, 64), rightHandPos, paint);
     fill(_paper);
-    canvas.drawCircle(Offset(leftHandX, leftHandY), 6.2, paint);
+    canvas.drawCircle(leftHandPos, 6.2, paint);
     canvas.drawCircle(rightHandPos, 6.2, paint);
     stroke(2.0, _ink);
-    canvas.drawCircle(Offset(leftHandX, leftHandY), 6.2, paint);
+    canvas.drawCircle(leftHandPos, 6.2, paint);
     canvas.drawCircle(rightHandPos, 6.2, paint);
 
     // Shield body with handcrafted subtle shading band.
@@ -417,7 +438,7 @@ class _PuppetPainter extends CustomPainter {
     }
 
     // Belly medallion: checkmark (safe/greeting/speaking), equalizer (listening),
-    // or crisp '!' (caution).
+    // spinning/pulsing dot (working), or crisp '!' (caution).
     fill(_paper);
     canvas.drawCircle(const Offset(60, 84.5), 9.2, paint);
     stroke(1.9, _ink.withValues(alpha: .7));
@@ -435,6 +456,15 @@ class _PuppetPainter extends CustomPainter {
           paint,
         );
       }
+    } else if (isWorking) {
+      stroke(2.4, _saffron);
+      canvas.drawArc(
+        Rect.fromCircle(center: const Offset(60, 84.5), radius: 4.8),
+        phase,
+        math.pi * 1.35,
+        false,
+        paint,
+      );
     } else if (isCaution) {
       stroke(2.6, _amberShade);
       canvas.drawLine(const Offset(60, 79.8), const Offset(60, 85.2), paint);

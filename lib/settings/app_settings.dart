@@ -20,7 +20,9 @@ class AppSettings extends ChangeNotifier {
 
   bool darkMode = false;
   bool familyMode = false;
+  bool wakeWordEnabled = false;
   String trustedContact = '';
+  String botName = 'Suraksha';
   AppLanguage? language;
   AvatarMotion avatarMotion = const AvatarMotion();
   AppLanguage get activeLanguage => language ?? AppLanguage.hindi;
@@ -34,7 +36,10 @@ class AppSettings extends ChangeNotifier {
       final p = await SharedPreferences.getInstance();
       darkMode = p.getBool('suraksha_dark') ?? false;
       familyMode = p.getBool('suraksha_family') ?? false;
+      wakeWordEnabled = p.getBool('suraksha_wake_word') ?? false;
       trustedContact = p.getString('suraksha_contact') ?? '';
+      final savedName = p.getString('suraksha_bot_name')?.trim() ?? '';
+      botName = savedName.isEmpty ? 'Suraksha' : savedName;
       language = AppLanguage.fromCode(p.getString('suraksha_language'));
       avatarMotion = AvatarMotion.read(p);
       notifyListeners();
@@ -54,6 +59,25 @@ class AppSettings extends ChangeNotifier {
     await prefs.setString('suraksha_language', value.code);
     language = value;
     notifyListeners();
+  }
+
+  Future<void> setBotName(String value) async {
+    final clean = value.trim().isEmpty ? 'Suraksha' : value.trim();
+    botName = clean.length > 24 ? clean.substring(0, 24) : clean;
+    notifyListeners();
+    try {
+      await (await SharedPreferences.getInstance())
+          .setString('suraksha_bot_name', botName);
+    } catch (_) {}
+  }
+
+  Future<void> setWakeWordEnabled(bool value) async {
+    wakeWordEnabled = value;
+    notifyListeners();
+    try {
+      await (await SharedPreferences.getInstance())
+          .setBool('suraksha_wake_word', value);
+    } catch (_) {}
   }
 
   Future<void> setDark(bool v) async {

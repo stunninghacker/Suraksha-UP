@@ -63,6 +63,20 @@ class ShieldOverlayService {
   Future<void> setListening(bool listening) =>
       _channel.invokeMethod('setListening', {'listening': listening});
 
+  Future<void> setOverlayState(String state) =>
+      _channel.invokeMethod('setOverlayState', {'state': state});
+
+  Future<void> setBotName(String name) =>
+      _channel.invokeMethod('setBotName', {'name': name});
+
+  Future<bool> setWakeWordEnabled(bool enabled) async =>
+      await _channel.invokeMethod<bool>(
+          'setWakeWordEnabled', {'enabled': enabled}) ??
+      false;
+
+  Future<String?> takeVoiceCommand() =>
+      _channel.invokeMethod<String>('takeVoiceCommand');
+
   Future<bool> takeAvatarRequest() async =>
       await _channel.invokeMethod<bool>('takeAvatarRequest') ?? false;
 

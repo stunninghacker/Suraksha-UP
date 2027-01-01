@@ -38,12 +38,18 @@ void main() {
   });
 
   test(
-      'safety guide distinguishes urgent loss, reporting and suspicious phrases',
+      'safety guide distinguishes urgent loss, reporting, screenshot, link, and suspicious phrases',
       () {
     final l = AppLanguage.english;
     expect(guideReply(l, 'My money was taken').action, GuideAction.call1930);
+    expect(guideReply(l, 'I got scammed').action, GuideAction.call1930);
     expect(
         guideReply(l, 'I want to file a report').action, GuideAction.complaint);
+    expect(guideReply(l, 'Scan my screenshot').action,
+        GuideAction.scanScreenshot);
+    expect(guideReply(l, 'Check link http://sbi-kyc.xyz').action,
+        GuideAction.scanMessage);
+    expect(guideReply(l, 'Show shield').action, GuideAction.showShield);
     expect(
         guideReply(l, 'They asked me to share your OTP').text, contains('OTP'));
     expect(guideReply(AppLanguage.hindi, 'शिकायत करनी है').action,
@@ -90,11 +96,11 @@ void main() {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final actions = <String>[];
-    final listeningStates = <bool>[];
+    final overlayStates = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       actions.add(call.method);
-      if (call.method == 'setListening') {
-        listeningStates.add(call.arguments['listening'] == true);
+      if (call.method == 'setOverlayState') {
+        overlayStates.add(call.arguments['state'] as String);
         return null;
       }
       return switch (call.method) {
@@ -106,10 +112,12 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await tester.pumpWidget(_app(const VoiceGuideScreen()));
     await tester.pumpAndSettle();
-    expect(actions.where((a) => a != 'setListening').take(3),
+    expect(actions.where((a) => a != 'setOverlayState').take(3),
         ['speakGuide', 'listenOnce', 'speakGuide']);
-    expect(listeningStates, containsAllInOrder([true, false]));
-    expect(find.text('Call 1930'), findsOneWidget);
+    expect(overlayStates, containsAllInOrder(['speaking', 'listening', 'working', 'speaking', 'normal']));
+    final call1930 = find.text('Call 1930');
+    await tester.scrollUntilVisible(call1930, 150);
+    expect(call1930, findsOneWidget);
     expect(actions, isNot(contains('dial1930')));
   });
 

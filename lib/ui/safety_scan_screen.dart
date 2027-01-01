@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -15,8 +16,13 @@ import '../suraksha/safety_tools.dart';
 import '../suraksha/shield_state.dart';
 
 class SafetyScanScreen extends StatefulWidget {
-  const SafetyScanScreen({super.key, required this.onShare});
+  const SafetyScanScreen({
+    super.key,
+    required this.onShare,
+    this.screenshotTrigger,
+  });
   final VoidCallback onShare;
+  final ValueListenable<int>? screenshotTrigger;
 
   @override
   State<SafetyScanScreen> createState() => _SafetyScanScreenState();
@@ -38,10 +44,17 @@ class _SafetyScanScreenState extends State<SafetyScanScreen> {
   @override
   void initState() {
     super.initState();
+    widget.screenshotTrigger?.addListener(_onScreenshotTriggered);
     _share.listen(_receive);
     unawaited(_share.initialShare().then((share) {
       if (share != null) _receive(share);
     }));
+  }
+
+  void _onScreenshotTriggered() {
+    if (mounted && !_reading) {
+      unawaited(_image(ImageSource.gallery));
+    }
   }
 
   void _receive(IncomingShare share) {
@@ -53,6 +66,7 @@ class _SafetyScanScreenState extends State<SafetyScanScreen> {
 
   @override
   void dispose() {
+    widget.screenshotTrigger?.removeListener(_onScreenshotTriggered);
     _share.dispose();
     _input.dispose();
     super.dispose();
