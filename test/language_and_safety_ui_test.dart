@@ -65,7 +65,8 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('suraksha_language'), isNull);
     final continueBtn = find.text('Continue');
-    await tester.scrollUntilVisible(continueBtn, 150);
+    await tester.scrollUntilVisible(continueBtn, 150,
+        scrollable: find.byType(Scrollable).first);
     await tester.ensureVisible(continueBtn);
     await tester.tap(continueBtn);
     await tester.pumpAndSettle();
