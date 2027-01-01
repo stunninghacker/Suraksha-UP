@@ -72,7 +72,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefs.getString('suraksha_language'), 'en');
     expect(settings.activeLanguage, AppLanguage.english);
-    expect(calls.last.method, 'setLanguage');
+    expect(calls.map((c) => c.method), containsAll(['setLanguage', 'setBotName']));
   });
 
   testWidgets(
