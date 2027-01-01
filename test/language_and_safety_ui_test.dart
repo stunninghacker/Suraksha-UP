@@ -64,8 +64,10 @@ void main() {
     expect(calls.single.arguments['locale'], 'en-IN');
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('suraksha_language'), isNull);
-    await tester.ensureVisible(find.text('Continue'));
-    await tester.tap(find.text('Continue'));
+    final continueBtn = find.text('Continue');
+    await tester.scrollUntilVisible(continueBtn, 150);
+    await tester.ensureVisible(continueBtn);
+    await tester.tap(continueBtn);
     await tester.pumpAndSettle();
     expect(prefs.getString('suraksha_language'), 'en');
     expect(settings.activeLanguage, AppLanguage.english);

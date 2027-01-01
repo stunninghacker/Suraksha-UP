@@ -115,7 +115,9 @@ void main() {
     expect(actions.where((a) => a != 'setOverlayState').take(3),
         ['speakGuide', 'listenOnce', 'speakGuide']);
     expect(overlayStates, containsAllInOrder(['speaking', 'listening', 'working', 'speaking', 'normal']));
-    expect(find.text('Call 1930'), findsOneWidget);
+    final call1930 = find.text('Call 1930');
+    await tester.scrollUntilVisible(call1930, 150);
+    expect(call1930, findsOneWidget);
     expect(actions, isNot(contains('dial1930')));
   });
 
