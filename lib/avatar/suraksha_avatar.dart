@@ -15,11 +15,13 @@ class SurakshaAvatar extends StatefulWidget {
     required this.mood,
     this.size = 144,
     this.motion = const AvatarMotion(),
+    this.voiceLevel = 0,
   });
 
   final AvatarMood mood;
   final double size;
   final AvatarMotion motion;
+  final double voiceLevel;
 
   @override
   State<SurakshaAvatar> createState() => _SurakshaAvatarState();
@@ -79,6 +81,7 @@ class _SurakshaAvatarState extends State<SurakshaAvatar>
             _clock,
             widget.mood,
             widget.motion,
+            voiceLevel: widget.voiceLevel.clamp(0.0, 1.0),
             reduced: MediaQuery.disableAnimationsOf(context),
           ),
         ),
@@ -86,12 +89,18 @@ class _SurakshaAvatarState extends State<SurakshaAvatar>
 }
 
 class _PuppetPainter extends CustomPainter {
-  _PuppetPainter(this.clock, this.mood, this.motion, {required this.reduced})
-      : super(repaint: clock);
+  _PuppetPainter(
+    this.clock,
+    this.mood,
+    this.motion, {
+    required this.voiceLevel,
+    required this.reduced,
+  }) : super(repaint: clock);
 
   final Animation<double> clock;
   final AvatarMood mood;
   final AvatarMotion motion;
+  final double voiceLevel;
   final bool reduced;
 
   static const _ink = Color(0xff12382d);
@@ -252,40 +261,47 @@ class _PuppetPainter extends CustomPainter {
       }
     }
 
-    // Stubby mitten hands (left & right).
+    // Stubby chubby capsule arms + mittens.
     final leftHandPos = switch (mood) {
-      AvatarMood.greeting => Offset(16, 46 + swing * 6), // raised up!
-      AvatarMood.listening => Offset(18, 52 - swing * 3), // raised forward
-      AvatarMood.working => Offset(22, 62 + bob * 3.5), // busy working
-      AvatarMood.caution => Offset(15, 52 + bob * 1.5),
+      AvatarMood.greeting => Offset(15, 42 + swing * 6), // raised up!
+      AvatarMood.listening =>
+        Offset(16, 48 - swing * 3 - voiceLevel * 4), // raised forward
+      AvatarMood.working => Offset(23, 62 + bob * 3.5), // busy working
+      AvatarMood.caution => Offset(15, 50 + bob * 1.5),
       _ => Offset(18, 70 - swing * 2.5),
     };
     final rightHandPos = switch (mood) {
-      AvatarMood.greeting => Offset(104, 46 - swing * 6), // raised up!
-      AvatarMood.listening => Offset(102, 52 + swing * 3), // raised forward
-      AvatarMood.working => Offset(98, 62 - bob * 3.5), // busy working
-      AvatarMood.caution => Offset(105, 52 - bob * 1.5),
+      AvatarMood.greeting => Offset(105, 42 - swing * 6), // raised up!
+      AvatarMood.listening =>
+        Offset(102, 48 + swing * 3 - voiceLevel * 4), // raised forward
+      AvatarMood.working => Offset(97, 62 - bob * 3.5), // busy working
+      AvatarMood.caution => Offset(105, 50 - bob * 1.5),
       _ => Offset(102, 70 + swing * 2.2),
     };
-    stroke(5.8, _ink);
-    canvas.drawLine(const Offset(30, 64), leftHandPos, paint);
-    canvas.drawLine(const Offset(90, 64), rightHandPos, paint);
+    stroke(9.5, _ink);
+    canvas.drawLine(const Offset(30, 62), leftHandPos, paint);
+    canvas.drawLine(const Offset(90, 62), rightHandPos, paint);
+    stroke(5.2, bodyFill);
+    canvas.drawLine(const Offset(30, 62), leftHandPos, paint);
+    canvas.drawLine(const Offset(90, 62), rightHandPos, paint);
     fill(_paper);
-    canvas.drawCircle(leftHandPos, 6.2, paint);
-    canvas.drawCircle(rightHandPos, 6.2, paint);
-    stroke(2.0, _ink);
-    canvas.drawCircle(leftHandPos, 6.2, paint);
-    canvas.drawCircle(rightHandPos, 6.2, paint);
+    canvas.drawCircle(leftHandPos, 6.8, paint);
+    canvas.drawCircle(rightHandPos, 6.8, paint);
+    stroke(2.2, _ink);
+    canvas.drawCircle(leftHandPos, 6.8, paint);
+    canvas.drawCircle(rightHandPos, 6.8, paint);
 
-    // Shield body with handcrafted subtle shading band.
+    // Shield body with handcrafted shading & top specular highlight.
     fill(bodyFill);
     canvas.drawPath(_body, paint);
     canvas.save();
     canvas.clipPath(_body);
-    fill(bodyEdge.withValues(alpha: .35));
+    fill(bodyEdge.withValues(alpha: .38));
     canvas.drawRect(const Rect.fromLTWH(20, 74, 82, 34), paint);
+    fill(Colors.white.withValues(alpha: .16));
+    canvas.drawOval(const Rect.fromLTWH(28, 26, 64, 20), paint);
     // Warm subtle saffron collar ribbon under the crest.
-    fill(_saffron.withValues(alpha: .92));
+    fill(_saffron.withValues(alpha: .94));
     canvas.drawRect(const Rect.fromLTWH(22, 23, 76, 10), paint);
     canvas.restore();
 
@@ -444,11 +460,12 @@ class _PuppetPainter extends CustomPainter {
     stroke(1.9, _ink.withValues(alpha: .7));
     canvas.drawCircle(const Offset(60, 84.5), 9.2, paint);
     if (isListening) {
-      stroke(2.3, _saffron);
+      stroke(2.4, _saffron);
       for (var i = -1; i <= 1; i++) {
-        final bar = awake
-            ? 3.2 + 3.6 * ((math.sin(phase * 1.5 + i * 1.4) + 1) * .5)
+        final baseBar = awake
+            ? 3.2 + 3.4 * ((math.sin(phase * 1.5 + i * 1.4) + 1) * .5)
             : (i == 0 ? 6.0 : 3.5);
+        final bar = (baseBar + voiceLevel * 4.5).clamp(2.5, 10.5);
         final x = 60.0 + i * 4.0;
         canvas.drawLine(
           Offset(x, 84.5 - bar / 2),
@@ -492,5 +509,6 @@ class _PuppetPainter extends CustomPainter {
   bool shouldRepaint(covariant _PuppetPainter oldDelegate) =>
       mood != oldDelegate.mood ||
       motion != oldDelegate.motion ||
+      voiceLevel != oldDelegate.voiceLevel ||
       reduced != oldDelegate.reduced;
 }

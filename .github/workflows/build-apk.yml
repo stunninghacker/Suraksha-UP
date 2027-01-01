@@ -42,6 +42,16 @@ jobs:
           EOF2
       - run: flutter pub get
       - run: flutter test
+      - name: Bundle quantized offline Vosk Hindi ASR model
+        run: |
+          mkdir -p android/app/src/main/assets/vosk-model
+          curl -fsSL -o "$RUNNER_TEMP/vosk-model.zip" \
+            https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip
+          unzip -q "$RUNNER_TEMP/vosk-model.zip" -d "$RUNNER_TEMP/vosk-unpack"
+          cp -r "$RUNNER_TEMP/vosk-unpack"/vosk-model-small-hi-0.22/* android/app/src/main/assets/vosk-model/
+          if [[ ! -f android/app/src/main/assets/vosk-model/uuid ]]; then
+            echo "suraksha-up-vosk-hi-0.22" > android/app/src/main/assets/vosk-model/uuid
+          fi
       - run: flutter build apk --release
       - name: Verify release signature and package APK
         run: |

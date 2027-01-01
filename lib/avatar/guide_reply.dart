@@ -7,6 +7,7 @@ enum GuideAction {
   none,
   complaint,
   call1930,
+  readScreen,
   scanScreenshot,
   scanMessage,
   checkCall,
@@ -51,20 +52,45 @@ GuideReply guideReply(AppLanguage l, String words) {
   }
 
   if (has([
+    'take a screenshot',
+    'take screenshot',
     'screenshot',
     'screen shot',
+    'read screen',
+    'read my screen',
+    'what is on my screen',
+    'whats on my screen',
+    "what's on my screen",
     'स्क्रीनशॉट',
+    'स्क्रीन पढ़',
+    'स्क्रीन पर क्या',
+    'screenshot lo',
+    'screenshot le',
+  ])) {
+    return (
+      text: l.text(
+        'Taking a screenshot to read what is on your screen.',
+        'स्क्रीनशॉट लेकर पढ़ रही हूँ कि स्क्रीन पर क्या है।',
+        'Screenshot lekar padh rahi hoon ki screen par kya hai.',
+      ),
+      level: ShieldLevel.green,
+      action: GuideAction.readScreen,
+    );
+  }
+
+  if (has([
     'photo scan',
     'scan photo',
     'scan image',
+    'gallery',
     'फ़ोटो जांच',
     'फोटो जांच',
   ])) {
     return (
       text: l.text(
-        'Opening the screenshot scanner so you can pick the screenshot and check it offline.',
-        'स्क्रीनशॉट स्कैनर खोल रही हूँ ताकि आप फ़ोटो चुनकर ऑफ़लाइन जाँच कर सकें।',
-        'Screenshot scanner khol rahi hoon taaki aap photo chunkar offline check kar sakein.',
+        'Opening the photo scanner so you can pick an image offline.',
+        'फ़ोटो स्कैनर खोल रही हूँ ताकि आप छवि चुनकर ऑफ़लाइन जाँच कर सकें।',
+        'Photo scanner khol rahi hoon taaki aap image chunkar offline check kar sakein.',
       ),
       level: ShieldLevel.green,
       action: GuideAction.scanScreenshot,

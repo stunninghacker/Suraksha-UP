@@ -45,7 +45,9 @@ void main() {
     expect(guideReply(l, 'I got scammed').action, GuideAction.call1930);
     expect(
         guideReply(l, 'I want to file a report').action, GuideAction.complaint);
-    expect(guideReply(l, 'Scan my screenshot').action,
+    expect(guideReply(l, 'Take a screenshot').action,
+        GuideAction.readScreen);
+    expect(guideReply(l, 'Scan photo from gallery').action,
         GuideAction.scanScreenshot);
     expect(guideReply(l, 'Check link http://sbi-kyc.xyz').action,
         GuideAction.scanMessage);

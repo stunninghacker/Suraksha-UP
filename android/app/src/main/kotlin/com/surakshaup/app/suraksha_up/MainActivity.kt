@@ -1,12 +1,14 @@
 package com.surakshaup.app.suraksha_up
 
 import android.Manifest
+import android.app.Activity
 import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,9 +28,11 @@ class MainActivity : FlutterActivity() {
     private var recognizer: SpeechRecognizer? = null
     private var speechResult: MethodChannel.Result? = null
     private var micPermissionResult: MethodChannel.Result? = null
+    private var screenCaptureResult: MethodChannel.Result? = null
     private var foreground = false
     private var resumeSpeech = false
     private var triedStandardFallback = false
+    private var triedVoskFallback = false
 
     private fun listen(result: MethodChannel.Result) {
         if (!foreground) {
@@ -39,14 +43,9 @@ class MainActivity : FlutterActivity() {
             result.error("busy", null, null)
             return
         }
-        val hasOnDevice = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
-        val hasAnyRecognizer = hasOnDevice || SpeechRecognizer.isRecognitionAvailable(this)
-        if (!hasAnyRecognizer) {
-            result.error("speech_unavailable", null, null)
-            return
-        }
         speechResult = result
         triedStandardFallback = false
+        triedVoskFallback = false
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1930)
         } else startListening()
@@ -78,6 +77,11 @@ class MainActivity : FlutterActivity() {
         val useOnDevice = !forceStandard &&
             Build.VERSION.SDK_INT >= 31 &&
             SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+        val hasSystemRecognizer = useOnDevice || SpeechRecognizer.isRecognitionAvailable(this)
+        if (!hasSystemRecognizer) {
+            tryVoskOrIntentFallback()
+            return
+        }
         try {
             val speech = if (useOnDevice) {
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
@@ -89,7 +93,11 @@ class MainActivity : FlutterActivity() {
             speech.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) = Unit
                 override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onRmsChanged(rmsdB: Float) {
+                    val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                    shieldChannel?.invokeMethod("voiceLevel", normalized.toDouble())
+                    ShieldOverlayService.setVoiceLevel(this@MainActivity, normalized)
+                }
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() = Unit
                 override fun onError(error: Int) {
@@ -100,7 +108,9 @@ class MainActivity : FlutterActivity() {
                         startListening(forceStandard = true)
                         return
                     }
-                    finishListening(error = "speech_$error")
+                    recognizer?.destroy()
+                    recognizer = null
+                    tryVoskOrIntentFallback()
                 }
                 override fun onResults(results: Bundle?) = finishListening(
                     results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
@@ -109,6 +119,7 @@ class MainActivity : FlutterActivity() {
             })
             speech.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, ShieldLanguage.voiceLocale(this@MainActivity))
                 if (useOnDevice) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
@@ -118,8 +129,63 @@ class MainActivity : FlutterActivity() {
                 triedStandardFallback = true
                 startListening(forceStandard = true)
             } else {
-                finishListening(error = "speech_unavailable")
+                tryVoskOrIntentFallback()
             }
+        }
+    }
+
+    private fun tryVoskOrIntentFallback() {
+        if (!triedVoskFallback) {
+            triedVoskFallback = true
+            VoskSpeechEngine.listenOnce(
+                context = this,
+                onResult = { text -> finishListening(text = text) },
+                onError = { launchSpeechIntentFallback() },
+            )
+            return
+        }
+        launchSpeechIntentFallback()
+    }
+
+    private fun launchSpeechIntentFallback() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, ShieldLanguage.voiceLocale(this@MainActivity))
+            putExtra(RecognizerIntent.EXTRA_PROMPT, ShieldLanguage.text(this@MainActivity, "Speak now", "अब बोलें", "Ab bolein"))
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_SPEECH_INTENT)
+        } catch (_: ActivityNotFoundException) {
+            finishListening(error = "speech_unavailable")
+        }
+    }
+
+    @Deprecated("Android activity result compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_SPEECH_INTENT) {
+            val text = if (resultCode == Activity.RESULT_OK) {
+                data?.getStringArrayListExtra(RecognizerIntent.RESULTS_RECOGNITION)?.firstOrNull()
+            } else {
+                null
+            }
+            finishListening(text = text)
+        } else if (requestCode == REQ_SCREEN_CAPTURE) {
+            val r = screenCaptureResult
+            screenCaptureResult = null
+            if (resultCode != Activity.RESULT_OK || data == null || r == null) {
+                r?.success(null)
+                return
+            }
+            ScreenshotService.pendingCallback = { text, err ->
+                if (err != null) r.error(err, null, null) else r.success(text)
+            }
+            val i = Intent(this, ScreenshotService::class.java).apply {
+                putExtra(ScreenshotService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(ScreenshotService.EXTRA_RESULT_DATA, data)
+            }
+            startForegroundService(i)
         }
     }
 
@@ -130,6 +196,8 @@ class MainActivity : FlutterActivity() {
         val current = recognizer
         recognizer = null
         current?.destroy()
+        VoskSpeechEngine.stop()
+        ShieldOverlayService.setVoiceLevel(this, 0f)
         if (ShieldOverlayService.wakeEnabled(this)) {
             ShieldOverlayService.setWakeWordEnabled(this, true)
         }
@@ -262,6 +330,16 @@ class MainActivity : FlutterActivity() {
                             result.success(true)
                         }
                     }
+                    "captureScreenText" -> {
+                        if (screenCaptureResult != null) {
+                            result.error("busy", null, null)
+                        } else {
+                            screenCaptureResult = result
+                            val pm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(pm.createScreenCaptureIntent(), REQ_SCREEN_CAPTURE)
+                        }
+                    }
                     "setAvatarMotion" -> {
                         val move = call.argument<String>("move") ?: "float"
                         val speed = call.argument<Number>("speed")?.toFloat() ?: 1f
@@ -352,5 +430,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         const val VOICE_GUIDE = "com.surakshaup.app.OPEN_VOICE_GUIDE"
         const val VOICE_COMMAND = "com.surakshaup.app.VOICE_COMMAND"
+        private const val REQ_SPEECH_INTENT = 1935
+        private const val REQ_SCREEN_CAPTURE = 1936
     }
 }

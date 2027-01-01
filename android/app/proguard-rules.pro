@@ -40,6 +40,12 @@
 -dontwarn io.flutter.**
 -keep class com.surakshaup.** { *; }
 
+# --- Vosk offline speech & JNA ---
+-keep class org.vosk.** { *; }
+-dontwarn org.vosk.**
+-keep class com.sun.jna.** { *; }
+-dontwarn com.sun.jna.**
+
 # --- Generic optional-dependency noise from AndroidX / GMS ---
 -dontwarn com.google.android.gms.**
 -dontwarn com.google.firebase.**

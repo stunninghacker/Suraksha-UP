@@ -383,6 +383,19 @@ class _SurakshaScreenState extends State<SurakshaScreen>
                                               'Permission dein'),
                                   foreground: heroForeground,
                                 ),
+                                _StatusPill(
+                                  icon: settings.wakeWordEnabled
+                                      ? Icons.hearing_rounded
+                                      : Icons.hearing_disabled_rounded,
+                                  label: settings.wakeWordEnabled
+                                      ? l.text('Say "${settings.botName}"',
+                                          '"${settings.botName}" बोलें',
+                                          '"${settings.botName}" bolein')
+                                      : l.text('Tap to talk',
+                                          'बात करने को छुएँ',
+                                          'Baat karne ko tap'),
+                                  foreground: heroForeground,
+                                ),
                               ],
                             ),
                             const SizedBox(height: 10),

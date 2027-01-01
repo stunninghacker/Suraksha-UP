@@ -77,6 +77,9 @@ class ShieldOverlayService {
   Future<String?> takeVoiceCommand() =>
       _channel.invokeMethod<String>('takeVoiceCommand');
 
+  Future<String?> captureScreenText() =>
+      _channel.invokeMethod<String>('captureScreenText');
+
   Future<bool> takeAvatarRequest() async =>
       await _channel.invokeMethod<bool>('takeAvatarRequest') ?? false;
 

@@ -35,6 +35,14 @@ internal class ShieldMascot(context: Context) : View(context) {
             invalidate()
         }
 
+    var voiceLevel = 0f
+        set(value) {
+            val clamped = value.coerceIn(0f, 1f)
+            if (field == clamped) return
+            field = clamped
+            if (signal == "listening") invalidate()
+        }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val crest = Path().apply {
@@ -249,50 +257,59 @@ internal class ShieldMascot(context: Context) : View(context) {
         rect.set(84f, 24.5f, 96f, 39.5f)
         canvas.drawOval(rect, paint)
 
-        // Mitten hands: raised up when greeting, forward when listening, busy when working.
+        // Mitten hands: chubby rounded capsule arms + mittens!
         val leftX = when {
             isAlert -> 15f
-            isGreeting -> 16f
-            isWorking -> 22f
+            isGreeting -> 15f
+            isWorking -> 23f
+            isListening -> 16f
             else -> 18f
         }
         val leftY = when {
-            isGreeting -> 44f + swing * 6f
-            isListening -> 51f - swing * 3f
+            isGreeting -> 41f + swing * 6f
+            isListening -> 48f - swing * 3.5f - voiceLevel * 4f
             isWorking -> 62f + bob * 3.5f
-            isAlert -> 52f
+            isAlert -> 50f
             else -> 70f - swing * 2f
         }
         val rightX = when {
             isAlert -> 105f
-            isGreeting -> 104f
-            isWorking -> 98f
+            isGreeting -> 105f
+            isWorking -> 97f
+            isListening -> 102f
             else -> 102f
         }
         val rightY = when {
-            isGreeting -> 44f - swing * 6f
-            isListening -> 51f + swing * 3f
+            isGreeting -> 41f - swing * 6f
+            isListening -> 48f + swing * 3.5f - voiceLevel * 4f
             isWorking -> 62f - bob * 3.5f
-            isAlert -> 52f
+            isAlert -> 50f
             else -> 70f + swing * 2f
         }
-        line(5.8f, ink)
-        canvas.drawLine(30f, 64f, leftX, leftY, paint)
-        canvas.drawLine(90f, 64f, rightX, rightY, paint)
+        // Chubby outer sleeve + inner jade arm fill.
+        line(9.5f, ink)
+        canvas.drawLine(30f, 62f, leftX, leftY, paint)
+        canvas.drawLine(90f, 62f, rightX, rightY, paint)
+        line(5.2f, bodyFill)
+        canvas.drawLine(30f, 62f, leftX, leftY, paint)
+        canvas.drawLine(90f, 62f, rightX, rightY, paint)
         fill(paper)
-        canvas.drawCircle(leftX, leftY, 6.2f, paint)
-        canvas.drawCircle(rightX, rightY, 6.2f, paint)
-        line(2f, ink)
-        canvas.drawCircle(leftX, leftY, 6.2f, paint)
-        canvas.drawCircle(rightX, rightY, 6.2f, paint)
+        canvas.drawCircle(leftX, leftY, 6.8f, paint)
+        canvas.drawCircle(rightX, rightY, 6.8f, paint)
+        line(2.2f, ink)
+        canvas.drawCircle(leftX, leftY, 6.8f, paint)
+        canvas.drawCircle(rightX, rightY, 6.8f, paint)
 
-        // Body + saffron collar band.
+        // Body + saffron collar band + soft top highlight.
         fill(bodyFill)
         canvas.drawPath(crest, paint)
         canvas.save()
         canvas.clipPath(crest)
-        fill(withAlpha(bodyEdge, .35f))
+        fill(withAlpha(bodyEdge, .38f))
         canvas.drawRect(20f, 74f, 102f, 108f, paint)
+        fill(withAlpha(Color.WHITE, .16f))
+        rect.set(28f, 26f, 92f, 46f)
+        canvas.drawOval(rect, paint)
         fill(saffron)
         canvas.drawRect(22f, 23f, 98f, 33f, paint)
         canvas.restore()
@@ -390,9 +407,10 @@ internal class ShieldMascot(context: Context) : View(context) {
         canvas.drawCircle(60f, 84.5f, 9.2f, paint)
         when {
             isListening -> {
-                line(2.3f, saffron)
+                line(2.4f, saffron)
                 for (i in -1..1) {
-                    val bar = 3.2f + 3.6f * ((sin(rad * 1.5f + i * 1.4f) + 1f) * .5f)
+                    val baseBar = 3.2f + 3.4f * ((sin(rad * 1.5f + i * 1.4f) + 1f) * .5f)
+                    val bar = (baseBar + voiceLevel * 4.5f).coerceAtMost(10.5f)
                     val x = 60f + i * 4f
                     canvas.drawLine(x, 84.5f - bar / 2f, x, 84.5f + bar / 2f, paint)
                 }

@@ -38,6 +38,7 @@ class _VoiceGuideScreenState extends State<VoiceGuideScreen>
   GuideReply? _reply;
   PipelineResult? _scanResult;
   bool _typing = false;
+  double _voiceLevel = 0;
   late String _line;
   String _incident = '';
 
@@ -191,6 +192,61 @@ class _VoiceGuideScreenState extends State<VoiceGuideScreen>
       _incident = redactComplaintSecrets(words.trim());
     }
     _reply = reply;
+
+    if (reply.action == GuideAction.readScreen) {
+      try {
+        final screenText = await _native.captureScreenText();
+        if (!_active(turn)) return;
+        if (screenText == null || screenText.trim().isEmpty) {
+          final emptyMsg = l.text(
+            'I could not read any text from the screen. Try again or pick a screenshot from gallery.',
+            'स्क्रीन पर कोई पढ़ने लायक टेक्स्ट नहीं मिला। फिर से कोशिश करें या गैलरी से फ़ोटो चुनें।',
+            'Screen par koi padhne layak text nahi mila. Dobara koshish karein ya gallery se photo chunein.',
+          );
+          final spoke = await _speak(emptyMsg, turn);
+          if (_active(turn)) {
+            setState(() => _mood = AvatarMood.calm);
+            if (!spoke) unawaited(_syncOverlayState('normal'));
+          }
+          return;
+        }
+        final scanned = await ScanPipeline.instance.analyze(screenText, source: 'image');
+        if (!_active(turn)) return;
+        _scanResult = scanned;
+        final preview = screenText.replaceAll(RegExp(r'\s+'), ' ').trim();
+        final shortPreview = preview.length > 180 ? '${preview.substring(0, 180)}…' : preview;
+        final verdictLead = switch (scanned.verdict) {
+          Verdict.dangerous => l.text('Warning! Scam signs found on screen.', 'सावधान! स्क्रीन पर धोखे के संकेत मिले हैं।', 'Saavdhan! Screen par dhokhe ke sanket mile hain.'),
+          Verdict.suspicious => l.text('Be careful. Something on screen looks suspicious.', 'सावधान रहें। स्क्रीन पर कुछ संदिग्ध दिख रहा है।', 'Saavdhan rahein. Screen par kuch shaki dikh raha hai.'),
+          Verdict.safe => l.text('No scam signs found on screen.', 'स्क्रीन पर कोई खतरा नहीं मिला।', 'Screen par koi khatra nahi mila.'),
+        };
+        final spokenSummary = '$verdictLead ${l.text('Screen says:', 'स्क्रीन पर लिखा है:', 'Screen par likha hai:')} $shortPreview. ${scanned.whatToDo}';
+        final spoke = await _speak(spokenSummary, turn);
+        if (_active(turn)) {
+          setState(() => _mood = scanned.verdict == Verdict.safe
+              ? AvatarMood.calm
+              : AvatarMood.caution);
+          unawaited(_syncOverlayState(
+              scanned.verdict == Verdict.safe ? 'normal' : 'yellow'));
+          if (!spoke) unawaited(_syncOverlayState('normal'));
+        }
+      } on PlatformException {
+        if (_active(turn)) {
+          setState(() => _mood = AvatarMood.calm);
+          unawaited(_syncOverlayState('normal'));
+          if (widget.onRequestScreenshotScan != null) {
+            Navigator.of(context).pop();
+            widget.onRequestScreenshotScan!.call();
+          }
+        }
+      } on MissingPluginException {
+        if (_active(turn)) {
+          setState(() => _mood = AvatarMood.calm);
+          unawaited(_syncOverlayState('normal'));
+        }
+      }
+      return;
+    }
 
     if (reply.action == GuideAction.scanMessage) {
       final scanned = await ScanPipeline.instance.analyze(words);
@@ -353,6 +409,7 @@ class _VoiceGuideScreenState extends State<VoiceGuideScreen>
                         SurakshaAvatar(
                           mood: _mood,
                           motion: settings.avatarMotion,
+                          voiceLevel: _voiceLevel,
                           size: 196,
                         ),
                       ]),
@@ -449,11 +506,12 @@ class _VoiceGuideScreenState extends State<VoiceGuideScreen>
                           _busy ? null : () => unawaited(_respond('I got scammed')),
                     ),
                     ActionChip(
-                      label: Text(l.text('Scan screenshot', 'स्क्रीनशॉट जाँचें',
-                          'Screenshot scan')),
+                      avatar: const Icon(Icons.screenshot_monitor_rounded, size: 16),
+                      label: Text(l.text('Read my screen', 'स्क्रीन पढ़ें',
+                          'Screen padhein')),
                       onPressed: _busy
                           ? null
-                          : () => unawaited(_respond('Scan screenshot')),
+                          : () => unawaited(_respond('Take a screenshot and read it')),
                     ),
                     ActionChip(
                       label: Text(l.text('What should I do?', 'क्या करूँ?',

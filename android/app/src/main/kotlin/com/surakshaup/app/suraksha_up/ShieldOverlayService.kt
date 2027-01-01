@@ -10,6 +10,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -33,6 +34,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.TextView
+import androidx.core.app.ServiceCompat
 import kotlin.math.hypot
 
 /**
@@ -82,9 +84,24 @@ class ShieldOverlayService : Service() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         HindiVoice.init(this)
-        startForeground(NOTIF_ID, buildServiceNotification())
+        startForegroundWithTypes()
         if (Settings.canDrawOverlays(this) && bubbleEnabled()) showBubble()
         if (wakeEnabled(this)) startWakeListening()
+    }
+
+    private fun startForegroundWithTypes() {
+        val notif = buildServiceNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val types = if (hasMic) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            }
+            ServiceCompat.startForeground(this, NOTIF_ID, notif, types)
+        } else {
+            startForeground(NOTIF_ID, notif)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -116,8 +133,12 @@ class ShieldOverlayService : Service() {
                 if (agentState != "normal") undockFromCorner() else scheduleIdleDock()
                 paintBubble()
             }
+            ACTION_VOICE_LEVEL -> {
+                bubble?.voiceLevel = intent.getFloatExtra(EXTRA_VOICE_LEVEL, 0f)
+            }
             ACTION_WAKE_WORD -> {
                 val enabled = intent.getBooleanExtra(EXTRA_WAKE_ENABLED, false)
+                startForegroundWithTypes()
                 if (enabled) startWakeListening() else stopWakeListening()
             }
         }
@@ -257,9 +278,29 @@ class ShieldOverlayService : Service() {
     private fun startWakeListening() {
         if (wakeActive || !wakeEnabled(this)) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) return
         mainHandler.removeCallbacks(wakeRestartRunnable)
         wakeActive = true
+
+        // Prefer 100% offline Vosk wake-word spotting (works reliably in a background Service).
+        VoskSpeechEngine.ensureReady(this) { voskOk ->
+            if (!wakeActive) return@ensureReady
+            if (voskOk) {
+                VoskSpeechEngine.startWakeLoop(
+                    context = this,
+                    botName = { botName(this) },
+                    onWake = { cmd -> handleWakePhrase(cmd ?: "") },
+                )
+            } else {
+                startAndroidSpeechWakeLoop()
+            }
+        }
+    }
+
+    private fun startAndroidSpeechWakeLoop() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            wakeActive = false
+            return
+        }
         runCatching {
             val sr = if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
@@ -276,7 +317,7 @@ class ShieldOverlayService : Service() {
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
                 override fun onPartialResults(partialResults: Bundle?) {
                     val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (!text.isNullOrBlank() && matchesBotName(text)) {
+                    if (!text.isNullOrBlank() && VoskSpeechEngine.matchesWake(text, botName(this@ShieldOverlayService))) {
                         handleWakePhrase(text)
                     }
                 }
@@ -285,7 +326,7 @@ class ShieldOverlayService : Service() {
                     wakeActive = false
                     wakeRecognizer?.destroy()
                     wakeRecognizer = null
-                    if (!text.isNullOrBlank() && matchesBotName(text)) {
+                    if (!text.isNullOrBlank() && VoskSpeechEngine.matchesWake(text, botName(this@ShieldOverlayService))) {
                         handleWakePhrase(text)
                     } else if (wakeEnabled(this@ShieldOverlayService)) {
                         mainHandler.postDelayed(wakeRestartRunnable, 600L)
@@ -296,15 +337,15 @@ class ShieldOverlayService : Service() {
                     wakeRecognizer?.destroy()
                     wakeRecognizer = null
                     if (wakeEnabled(this@ShieldOverlayService)) {
-                        val delay = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500L else 900L
+                        val delay = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500L else 1000L
                         mainHandler.postDelayed(wakeRestartRunnable, delay)
                     }
                 }
             })
             sr.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, ShieldLanguage.voiceLocale(this@ShieldOverlayService))
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             })
@@ -318,23 +359,9 @@ class ShieldOverlayService : Service() {
     private fun stopWakeListening() {
         mainHandler.removeCallbacks(wakeRestartRunnable)
         wakeActive = false
+        VoskSpeechEngine.stop()
         wakeRecognizer?.destroy()
         wakeRecognizer = null
-    }
-
-    private fun matchesBotName(spoken: String): Boolean {
-        val target = botName(this).trim().lowercase()
-        if (target.isEmpty()) return false
-        val low = spoken.lowercase()
-        if (target in low) return true
-        // Common Hindi/English phonetic variants for default names.
-        return when (target) {
-            "suraksha" -> "सुरक्षा" in low || "suraksha" in low || "suraksh" in low
-            "saathi" -> "साथी" in low || "saathi" in low || "sathi" in low
-            "raksha" -> "रक्षा" in low || "raksha" in low
-            "kavach" -> "कवच" in low || "kavach" in low
-            else -> false
-        }
     }
 
     private fun handleWakePhrase(spoken: String) {
@@ -582,8 +609,10 @@ class ShieldOverlayService : Service() {
         const val ACTION_ALERT = "suraksha.ALERT"
         private const val ACTION_SHOW = "suraksha.SHOW"
         private const val ACTION_STATE = "suraksha.STATE"
+        private const val ACTION_VOICE_LEVEL = "suraksha.VOICE_LEVEL"
         private const val ACTION_WAKE_WORD = "suraksha.WAKE_WORD"
         private const val EXTRA_STATE = "state"
+        private const val EXTRA_VOICE_LEVEL = "voice_level"
         private const val EXTRA_WAKE_ENABLED = "wake_enabled"
         @Volatile var visible = false
             private set
@@ -671,6 +700,14 @@ class ShieldOverlayService : Service() {
 
         fun setListening(context: Context, isListening: Boolean) {
             setState(context, if (isListening) "listening" else "normal")
+        }
+
+        fun setVoiceLevel(context: Context, level: Float) {
+            if (!visible) return
+            val i = Intent(context, ShieldOverlayService::class.java)
+                .setAction(ACTION_VOICE_LEVEL)
+                .putExtra(EXTRA_VOICE_LEVEL, level.coerceIn(0f, 1f))
+            runCatching { context.startService(i) }
         }
 
         fun stop(context: Context) {
